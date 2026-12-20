@@ -609,7 +609,8 @@ def _select_direct_mp4_format(
         if vcodec == "none":
             continue
         if not vcodec and not (fmt.get("height") or fmt.get("width")):
-            continue
+            if has_separate_audio or len(raw_formats) > 1:
+                continue
         if vcodec and (
             any(bad in vcodec for bad in _DISALLOWED_IOS_VCODECS)
             or vcodec == "av1"
