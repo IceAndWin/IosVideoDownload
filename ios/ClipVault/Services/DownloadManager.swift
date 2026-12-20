@@ -41,6 +41,13 @@ final class DownloadManager: ObservableObject {
         isExtracting || isDownloading
     }
 
+    var isServerOnline: Bool {
+        if case .online = serverHealth {
+            return true
+        }
+        return false
+    }
+
     // MARK: - Input Helpers
 
     func updateInput(_ newValue: String) {

@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct ClipVaultApp: App {
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("appTheme") private var appThemeRaw: String = AppTheme.system.rawValue
     @AppStorage("backendBaseURL") private var backendBaseURL: String = APIClient.defaultBaseURL
 
@@ -26,6 +27,13 @@ struct ClipVaultApp: App {
                 .preferredColorScheme(appTheme.colorScheme)
                 .task {
                     await downloadManager.checkServerHealth(baseURL: backendBaseURL)
+                }
+                .onChange(of: scenePhase) { newPhase in
+                    if newPhase == .active && !downloadManager.isServerOnline {
+                        Task {
+                            await downloadManager.checkServerHealth(baseURL: backendBaseURL)
+                        }
+                    }
                 }
         }
     }

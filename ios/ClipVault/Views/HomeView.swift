@@ -272,9 +272,15 @@ struct HomeView: View {
                     Text("Анализируем ссылку...")
                         .font(.subheadline.weight(.semibold))
                     if downloadManager.isServerWakingUpHint {
-                        Text("Сервер просыпается, подождите...")
-                            .font(.caption)
-                            .foregroundColor(.orange)
+                        if downloadManager.isServerOnline {
+                            Text("Обрабатываем форматы на сервере, ещё пару секунд...")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        } else {
+                            Text("Сервер просыпается, подождите...")
+                                .font(.caption)
+                                .foregroundColor(.orange)
+                        }
                     } else {
                         Text("Получаем доступные форматы и превью")
                             .font(.caption)
@@ -306,14 +312,20 @@ struct HomeView: View {
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
 
-                    if downloadManager.isServerWakingUpHint {
-                        Text("Сервер просыпается, подождите...")
-                            .font(.caption)
-                            .foregroundColor(.orange)
-                    } else if let progress = downloadManager.downloadProgress {
+                    if let progress = downloadManager.downloadProgress {
                         Text("Скачано \(Int((progress * 100).rounded()))%")
                             .font(.caption.monospacedDigit())
                             .foregroundColor(.secondary)
+                    } else if downloadManager.isServerWakingUpHint {
+                        if downloadManager.isServerOnline {
+                            Text("Сервер скачивает и собирает MP4 — скоро начнётся передача...")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        } else {
+                            Text("Сервер просыпается, подождите...")
+                                .font(.caption)
+                                .foregroundColor(.orange)
+                        }
                     } else {
                         Text("Подготовка потока на сервере...")
                             .font(.caption)
