@@ -58,10 +58,11 @@ _DOMAIN_PLATFORM_MAP: tuple[tuple[tuple[str, ...], PlatformId], ...] = (
     (("facebook.com", "fb.watch", "fb.com"), "facebook"),
 )
 
-_YOUTUBE_CLIENT_PROFILES: tuple[dict[str, Any] | None, ...] = (
-    None,
-    {"youtube": {"player_client": ["tv_embedded", "web"]}},
-    {"youtube": {"player_client": ["android_vr", "ios"]}},
+_YOUTUBE_CLIENT_PROFILES: tuple[tuple[dict[str, Any] | None, bool], ...] = (
+    (None, True),
+    ({"youtube": {"player_client": ["tv_embedded", "web"]}}, True),
+    ({"youtube": {"player_client": ["web_safari", "web"]}}, True),
+    ({"youtube": {"player_client": ["android_vr", "visionos"]}}, False),
 )
 
 _download_semaphore: asyncio.Semaphore | None = None
@@ -444,11 +445,13 @@ def build_curated_formats(info: dict[str, Any], duration: int | None) -> list[Vi
 def _run_ytdlp_extract(url: str, settings: Settings) -> dict[str, Any]:
     """Synchronously extract video info with YouTube client profile fallbacks."""
     platform_id, _ = detect_platform(url)
-    profiles = _YOUTUBE_CLIENT_PROFILES if platform_id == "youtube" else (None,)
+    profiles: tuple[tuple[dict[str, Any] | None, bool], ...] = (
+        _YOUTUBE_CLIENT_PROFILES if platform_id == "youtube" else ((None, True),)
+    )
 
     last_exc: Exception | None = None
     with _cookies_file_context(settings.ytdlp_cookies_b64) as cookie_file:
-        for profile in profiles:
+        for profile, use_cookies in profiles:
             ydl_opts: dict[str, Any] = {
                 "quiet": True,
                 "no_warnings": True,
@@ -456,7 +459,7 @@ def _run_ytdlp_extract(url: str, settings: Settings) -> dict[str, Any]:
                 "skip_download": True,
                 "socket_timeout": 20,
             }
-            if cookie_file:
+            if cookie_file and use_cookies:
                 ydl_opts["cookiefile"] = cookie_file
             if profile is not None:
                 ydl_opts["extractor_args"] = profile
@@ -1014,20 +1017,22 @@ def _run_ytdlp_download(
     cancel_event: threading.Event | None = None,
 ) -> DownloadedMedia:
     platform_id, _ = detect_platform(url)
-    profiles = _YOUTUBE_CLIENT_PROFILES if platform_id == "youtube" else (None,)
+    profiles: tuple[tuple[dict[str, Any] | None, bool], ...] = (
+        _YOUTUBE_CLIENT_PROFILES if platform_id == "youtube" else ((None, True),)
+    )
 
     last_exc: Exception | None = None
     extracted_info: dict[str, Any] | None = None
 
     with _cookies_file_context(settings.ytdlp_cookies_b64) as cookie_file:
-        for profile in profiles:
+        for profile, use_cookies in profiles:
             if cancel_event is not None and cancel_event.is_set():
                 raise DownloadCancelledError("Download cancelled.")
             opts = _build_download_opts(
                 temp_dir,
                 format_id,
                 settings,
-                cookie_file,
+                cookie_file if use_cookies else None,
                 profile,
                 progress_callback=progress_callback,
                 cancel_event=cancel_event,
