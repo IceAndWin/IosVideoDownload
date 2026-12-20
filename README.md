@@ -31,10 +31,11 @@ pytest -v
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-### 2. Деплой бэкенда на Render
-1. Запушьте этот репозиторий на GitHub.
-2. Подключите его в Render (через Blueprint `render.yaml` или API).
-3. *(Опционально)* Если YouTube/Instagram запросит авторизацию с облачного IP Render, добавьте в Environment Variables на Render переменную `YTDLP_COOKIES_B64` (cookies.txt в формате Netscape, закодированный в Base64).
+### 2. Бэкенд на Render (задеплоен)
+- Боевой URL: `https://clipvault-api-aq3o.onrender.com`
+- Healthcheck: `https://clipvault-api-aq3o.onrender.com/health`
+- Swagger API Docs: `https://clipvault-api-aq3o.onrender.com/docs`
+- *(Опционально)* Если YouTube/Instagram запросит авторизацию с облачного IP Render, добавьте в Environment Variables на Render переменную `YTDLP_COOKIES_B64` (cookies.txt в формате Netscape, закодированный в Base64).
 
 ### 3. Запуск iOS-приложения
 1. Откройте `ios/ClipVault.xcodeproj` в Xcode (iOS 16.0+).

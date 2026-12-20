@@ -9,7 +9,7 @@ struct DownloadResult: Sendable {
 }
 
 final class APIClient: Sendable {
-    static let defaultBaseURL = "https://clipvault-api.onrender.com"
+    static let defaultBaseURL = "https://clipvault-api-aq3o.onrender.com"
 
     // MARK: - URL Extraction & Platform Detection
 

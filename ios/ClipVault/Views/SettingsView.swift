@@ -174,7 +174,7 @@ struct SettingsView: View {
                         Text("Адрес бэкенда (URL)")
                             .font(.caption)
                             .foregroundColor(.secondary)
-                        TextField("https://clipvault-api.onrender.com", text: $backendBaseURL)
+                        TextField("https://clipvault-api-aq3o.onrender.com", text: $backendBaseURL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled(true)
                             .keyboardType(.URL)
