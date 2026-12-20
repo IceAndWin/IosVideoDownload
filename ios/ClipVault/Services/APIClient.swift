@@ -359,7 +359,7 @@ final class APIClient: Sendable {
     static func makeServerError(
         from data: Data?,
         statusCode: Int,
-        fallbackPrefix: String = "Ошибка сервера"
+        fallbackPrefix: String = L10n.t(ru: "Ошибка сервера", en: "Server error")
     ) -> ClipVaultError {
         let decoded = data.flatMap { try? JSONDecoder().decode(APIErrorResponse.self, from: $0) }
         let codeUpper = decoded?.errorCode?.uppercased()
@@ -370,10 +370,14 @@ final class APIClient: Sendable {
         if statusCode == 429 || codeUpper == "RATE_LIMITED" {
             return .rateLimited(detail: decoded?.detail)
         }
+        if codeUpper == "GEO_BLOCKED" {
+            return .geoBlocked
+        }
         if let decoded {
             return .serverError(detail: decoded.detail, code: decoded.errorCode)
         }
-        return .serverError(detail: "\(fallbackPrefix) (код \(statusCode)).", code: nil)
+        let codeWord = L10n.t(ru: "код", en: "code")
+        return .serverError(detail: "\(fallbackPrefix) (\(codeWord) \(statusCode)).", code: nil)
     }
 }
 
@@ -581,7 +585,7 @@ private final class DownloadTaskDelegate: NSObject, URLSessionDownloadDelegate, 
         return APIClient.makeServerError(
             from: payload,
             statusCode: statusCode,
-            fallbackPrefix: "Ошибка загрузки с сервера"
+            fallbackPrefix: L10n.t(ru: "Ошибка загрузки с сервера", en: "Server download error")
         )
     }
 

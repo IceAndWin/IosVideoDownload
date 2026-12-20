@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DownloadsView: View {
     @EnvironmentObject private var libraryStore: LibraryStore
+    @Environment(\.appLanguage) private var appLanguage
 
     @State private var searchText: String = ""
     @State private var selectedFilter: DownloadsPlatformFilter = .all
@@ -65,8 +66,11 @@ struct DownloadsView: View {
                         .zIndex(10)
                 }
             }
-            .navigationTitle("Загрузки")
-            .searchable(text: $searchText, prompt: "Поиск по названию или платформе")
+            .navigationTitle(L10n.t(ru: "Загрузки", en: "Downloads", language: appLanguage))
+            .searchable(
+                text: $searchText,
+                prompt: L10n.t(ru: "Поиск по названию или платформе", en: "Search by title or platform", language: appLanguage)
+            )
             .fullScreenCover(item: $playingItem) { item in
                 VideoPlayerSheet(
                     item: item,
@@ -80,25 +84,35 @@ struct DownloadsView: View {
                 ShareSheet(activityItems: [libraryStore.fileURL(for: item)])
             }
             .confirmationDialog(
-                "Удалить видео?",
+                L10n.t(ru: "Удалить видео?", en: "Delete video?", language: appLanguage),
                 isPresented: $isDeleteConfirmPresented,
                 titleVisibility: .visible
             ) {
-                Button("Удалить", role: .destructive) {
+                Button(L10n.t(ru: "Удалить", en: "Delete", language: appLanguage), role: .destructive) {
                     if let target = itemPendingDelete {
                         withAnimation {
                             libraryStore.deleteDownloadedItem(target)
                         }
-                        showToast(icon: "trash.fill", message: "Файл удалён с устройства", color: .secondary)
+                        showToast(
+                            icon: "trash.fill",
+                            message: L10n.t(ru: "Файл удалён с устройства", en: "File deleted from device", language: appLanguage),
+                            color: .secondary
+                        )
                     }
                     itemPendingDelete = nil
                 }
-                Button("Отмена", role: .cancel) {
+                Button(L10n.t(ru: "Отмена", en: "Cancel", language: appLanguage), role: .cancel) {
                     itemPendingDelete = nil
                 }
             } message: {
                 if let target = itemPendingDelete {
-                    Text("«\(target.title)» будет удалено с устройства.")
+                    Text(
+                        L10n.t(
+                            ru: "«\(target.title)» будет удалено с устройства.",
+                            en: "\"\(target.title)\" will be deleted from your device.",
+                            language: appLanguage
+                        )
+                    )
                 }
             }
         }
@@ -118,9 +132,9 @@ struct DownloadsView: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(libraryStore.downloadedItems.count) \(pluralizedFiles(libraryStore.downloadedItems.count)) · \(MediaFormatting.formatBytes(libraryStore.totalStorageBytes))")
+                Text("\(libraryStore.downloadedItems.count) \(L10n.pluralFiles(libraryStore.downloadedItems.count, language: appLanguage)) · \(MediaFormatting.formatBytes(libraryStore.totalStorageBytes))")
                     .font(.subheadline.weight(.semibold))
-                Text("Хранится локально на устройстве")
+                Text(L10n.t(ru: "Хранится локально на устройстве", en: "Stored locally on device", language: appLanguage))
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
@@ -142,7 +156,7 @@ struct DownloadsView: View {
                             selectedFilter = filter
                         }
                     } label: {
-                        Text(filter.title)
+                        Text(filter.title(in: appLanguage))
                             .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
@@ -193,7 +207,7 @@ struct DownloadsView: View {
                         Text("·")
                             .font(.caption2)
                             .foregroundColor(.secondary)
-                        Text(Self.dateFormatter.string(from: item.downloadedAt))
+                        Text(L10n.formattedDate(item.downloadedAt, language: appLanguage))
                             .font(.caption2)
                             .foregroundColor(.secondary)
                     }
@@ -212,7 +226,7 @@ struct DownloadsView: View {
                 Button {
                     playingItem = item
                 } label: {
-                    Label("Открыть", systemImage: "play.fill")
+                    Label(L10n.t(ru: "Открыть", en: "Open", language: appLanguage), systemImage: "play.fill")
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
@@ -226,7 +240,7 @@ struct DownloadsView: View {
                     Button {
                         saveToPhotos(item)
                     } label: {
-                        Label("В Фото", systemImage: "photo.on.rectangle.angled")
+                        Label(L10n.t(ru: "В Фото", en: "Photos", language: appLanguage), systemImage: "photo.on.rectangle.angled")
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
@@ -240,7 +254,7 @@ struct DownloadsView: View {
                 Button {
                     sharingItem = item
                 } label: {
-                    Label("Поделиться", systemImage: "square.and.arrow.up")
+                    Label(L10n.t(ru: "Поделиться", en: "Share", language: appLanguage), systemImage: "square.and.arrow.up")
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
@@ -264,7 +278,7 @@ struct DownloadsView: View {
                         .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Удалить")
+                .accessibilityLabel(L10n.t(ru: "Удалить", en: "Delete", language: appLanguage))
             }
         }
         .padding(14)
@@ -274,21 +288,21 @@ struct DownloadsView: View {
             Button {
                 playingItem = item
             } label: {
-                Label("Воспроизвести", systemImage: "play.fill")
+                Label(L10n.t(ru: "Воспроизвести", en: "Play", language: appLanguage), systemImage: "play.fill")
             }
 
             if !item.isAudioOnly {
                 Button {
                     saveToPhotos(item)
                 } label: {
-                    Label("Сохранить в Фото", systemImage: "square.and.arrow.down.on.square")
+                    Label(L10n.t(ru: "Сохранить в Фото", en: "Save to Photos", language: appLanguage), systemImage: "square.and.arrow.down.on.square")
                 }
             }
 
             Button {
                 sharingItem = item
             } label: {
-                Label("Поделиться", systemImage: "square.and.arrow.up")
+                Label(L10n.t(ru: "Поделиться", en: "Share", language: appLanguage), systemImage: "square.and.arrow.up")
             }
 
             Divider()
@@ -297,7 +311,7 @@ struct DownloadsView: View {
                 itemPendingDelete = item
                 isDeleteConfirmPresented = true
             } label: {
-                Label("Удалить", systemImage: "trash")
+                Label(L10n.t(ru: "Удалить", en: "Delete", language: appLanguage), systemImage: "trash")
             }
         }
     }
@@ -310,14 +324,20 @@ struct DownloadsView: View {
                 .font(.system(size: 52))
                 .foregroundColor(.secondary.opacity(0.7))
 
-            Text("Пока нет загрузок")
+            Text(L10n.t(ru: "Пока нет загрузок", en: "No downloads yet", language: appLanguage))
                 .font(.title3.weight(.bold))
 
-            Text("Скачанные видео и аудиофайлы появятся здесь. Вы сможете смотреть их офлайн, сохранять в «Фото» и отправлять друзьям.")
-                .font(.subheadline)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
+            Text(
+                L10n.t(
+                    ru: "Скачанные видео и аудиофайлы появятся здесь. Вы сможете смотреть их офлайн, сохранять в «Фото» и отправлять друзьям.",
+                    en: "Downloaded videos and audio files will appear here. You can watch them offline, save to Photos, and share with friends.",
+                    language: appLanguage
+                )
+            )
+            .font(.subheadline)
+            .foregroundColor(.secondary)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 32)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -327,12 +347,18 @@ struct DownloadsView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 34))
                 .foregroundColor(.secondary)
-            Text("Ничего не найдено")
+            Text(L10n.t(ru: "Ничего не найдено", en: "Nothing found", language: appLanguage))
                 .font(.headline)
-            Text("Попробуйте изменить поисковый запрос или фильтр платформы")
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
+            Text(
+                L10n.t(
+                    ru: "Попробуйте изменить поисковый запрос или фильтр платформы",
+                    en: "Try changing your search query or platform filter",
+                    language: appLanguage
+                )
+            )
+            .font(.caption)
+            .foregroundColor(.secondary)
+            .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 40)
@@ -349,7 +375,7 @@ struct DownloadsView: View {
                 try await libraryStore.saveVideoToPhotos(item)
                 showToast(
                     icon: "checkmark.circle.fill",
-                    message: "Видео сохранено в «Фото»",
+                    message: L10n.t(ru: "Видео сохранено в «Фото»", en: "Video saved to Photos", language: appLanguage),
                     color: .green
                 )
             } catch {
@@ -375,23 +401,4 @@ struct DownloadsView: View {
             }
         }
     }
-
-    private func pluralizedFiles(_ count: Int) -> String {
-        let mod10 = count % 10
-        let mod100 = count % 100
-        if mod10 == 1 && mod100 != 11 {
-            return "файл"
-        } else if (2...4).contains(mod10) && !(12...14).contains(mod100) {
-            return "файла"
-        }
-        return "файлов"
-    }
-
-    private static let dateFormatter: DateFormatter = {
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "ru_RU")
-        df.dateStyle = .short
-        df.timeStyle = .short
-        return df
-    }()
 }

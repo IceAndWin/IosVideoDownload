@@ -10,6 +10,7 @@ enum FailedAction: Equatable, Sendable {
 
 @MainActor
 final class DownloadManager: ObservableObject {
+    @Published var selectedTab: Int = 0
     @Published var serverHealth: ServerHealthState = .unknown
     @Published var urlInput: String = ""
     @Published var detectedPlatform: MediaPlatform?
@@ -90,6 +91,41 @@ final class DownloadManager: ObservableObject {
         detectedPlatform = recent.platform
         errorMessage = nil
         lastCompletedItem = nil
+        Task {
+            await extractVideo(baseURL: baseURL)
+        }
+    }
+
+    func handleIncomingDeepLink(_ incomingURL: URL, baseURL: String) {
+        guard incomingURL.scheme?.lowercased() == "clipvault" else { return }
+        guard let components = URLComponents(url: incomingURL, resolvingAgainstBaseURL: false) else { return }
+        let host = components.host?.lowercased() ?? ""
+        let path = components.path.lowercased()
+        guard host == "download" || path == "/download" else { return }
+
+        guard let rawParam = components.queryItems?.first(where: { $0.name == "url" })?.value else {
+            return
+        }
+
+        let trimmed = rawParam.trimmingCharacters(in: .whitespacesAndNewlines)
+        selectedTab = 0
+
+        guard let cleanURL = APIClient.extractFirstURL(from: trimmed) else {
+            urlInput = trimmed
+            detectedPlatform = APIClient.detectPlatform(from: trimmed)
+            errorMessage = ClipVaultError.invalidVideoURL.localizedDescription
+            lastFailedAction = nil
+            return
+        }
+
+        urlInput = cleanURL
+        detectedPlatform = APIClient.detectPlatform(from: cleanURL)
+        errorMessage = nil
+        lastFailedAction = nil
+        lastCompletedItem = nil
+        extractResult = nil
+        selectedFormat = nil
+
         Task {
             await extractVideo(baseURL: baseURL)
         }
@@ -352,8 +388,11 @@ final class DownloadManager: ObservableObject {
             }
 
             if currentJob.status == "failed" || currentJob.stage == "failed" {
+                if currentJob.errorCode?.uppercased() == "GEO_BLOCKED" {
+                    throw ClipVaultError.geoBlocked
+                }
                 throw ClipVaultError.serverError(
-                    detail: currentJob.detail ?? "Не удалось скачать видео.",
+                    detail: currentJob.detail ?? L10n.t(ru: "Не удалось скачать видео.", en: "Failed to download video."),
                     code: currentJob.errorCode
                 )
             }

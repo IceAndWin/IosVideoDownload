@@ -1,35 +1,30 @@
 import SwiftUI
 
-enum ClipVaultTab: Hashable {
-    case home
-    case downloads
-    case settings
-}
-
 struct MainTabView: View {
     @EnvironmentObject private var libraryStore: LibraryStore
-    @State private var selectedTab: ClipVaultTab = .home
+    @EnvironmentObject private var downloadManager: DownloadManager
+    @Environment(\.appLanguage) private var appLanguage
 
     var body: some View {
-        TabView(selection: $selectedTab) {
-            HomeView(selectedTab: $selectedTab)
+        TabView(selection: $downloadManager.selectedTab) {
+            HomeView(selectedTab: $downloadManager.selectedTab)
                 .tabItem {
-                    Label("Главная", systemImage: "arrow.down.circle.fill")
+                    Label(L10n.t(ru: "Главная", en: "Home", language: appLanguage), systemImage: "arrow.down.circle.fill")
                 }
-                .tag(ClipVaultTab.home)
+                .tag(0)
 
             DownloadsView()
                 .tabItem {
-                    Label("Загрузки", systemImage: "film.stack.fill")
+                    Label(L10n.t(ru: "Загрузки", en: "Downloads", language: appLanguage), systemImage: "film.stack.fill")
                 }
                 .badge(libraryStore.downloadedItems.count)
-                .tag(ClipVaultTab.downloads)
+                .tag(1)
 
             SettingsView()
                 .tabItem {
-                    Label("Настройки", systemImage: "gearshape.fill")
+                    Label(L10n.t(ru: "Настройки", en: "Settings", language: appLanguage), systemImage: "gearshape.fill")
                 }
-                .tag(ClipVaultTab.settings)
+                .tag(2)
         }
         .tint(Color.accentColor)
     }

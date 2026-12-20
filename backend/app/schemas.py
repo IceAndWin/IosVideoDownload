@@ -25,6 +25,7 @@ ErrorCode = Literal[
     "UNSUPPORTED_URL",
     "BOT_CHECK",
     "PRIVATE_VIDEO",
+    "GEO_BLOCKED",
     "TOO_LONG",
     "EXTRACTION_FAILED",
     "DOWNLOAD_FAILED",

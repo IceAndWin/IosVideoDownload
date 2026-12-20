@@ -1,5 +1,6 @@
 import AVFoundation
 import AVKit
+import MediaPlayer
 import SwiftUI
 
 struct VideoPlayerSheet: View {
@@ -8,6 +9,7 @@ struct VideoPlayerSheet: View {
     var onSaveToPhotos: (() async throws -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appLanguage) private var appLanguage
     @State private var player: AVPlayer?
     @State private var isSharePresented = false
     @State private var isSavingToPhotos = false
@@ -20,13 +22,13 @@ struct VideoPlayerSheet: View {
                 Color.black.ignoresSafeArea()
 
                 if let player {
-                    VideoPlayer(player: player)
+                    AVPlayerViewControllerWrapper(player: player)
                         .ignoresSafeArea(edges: .bottom)
                 } else {
                     VStack(spacing: 12) {
                         ProgressView()
                             .tint(.white)
-                        Text("Загрузка плеера...")
+                        Text(L10n.t(ru: "Загрузка плеера...", en: "Loading player...", language: appLanguage))
                             .font(.subheadline)
                             .foregroundColor(.white.opacity(0.8))
                     }
@@ -58,7 +60,7 @@ struct VideoPlayerSheet: View {
                 }
 
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Закрыть") {
+                    Button(L10n.t(ru: "Закрыть", en: "Close", language: appLanguage)) {
                         dismiss()
                     }
                     .foregroundColor(.white)
@@ -75,7 +77,7 @@ struct VideoPlayerSheet: View {
                                     try await onSaveToPhotos()
                                     showToast(
                                         icon: "checkmark.circle.fill",
-                                        message: "Видео сохранено в «Фото»",
+                                        message: L10n.t(ru: "Видео сохранено в «Фото»", en: "Video saved to Photos", language: appLanguage),
                                         color: .green
                                     )
                                 } catch {
@@ -96,7 +98,7 @@ struct VideoPlayerSheet: View {
                             }
                         }
                         .disabled(isSavingToPhotos)
-                        .accessibilityLabel("Сохранить в Фото")
+                        .accessibilityLabel(L10n.t(ru: "Сохранить в Фото", en: "Save to Photos", language: appLanguage))
                     }
 
                     Button {
@@ -105,7 +107,7 @@ struct VideoPlayerSheet: View {
                         Image(systemName: "square.and.arrow.up")
                             .foregroundColor(.white)
                     }
-                    .accessibilityLabel("Поделиться")
+                    .accessibilityLabel(L10n.t(ru: "Поделиться", en: "Share", language: appLanguage))
                 }
             }
             .sheet(isPresented: $isSharePresented) {
@@ -114,14 +116,20 @@ struct VideoPlayerSheet: View {
         }
         .onAppear {
             configureAudioSession()
-            let avPlayer = AVPlayer(url: fileURL)
+            let playerItem = AVPlayerItem(url: fileURL)
+            playerItem.externalMetadata = buildExternalMetadata()
+            let avPlayer = AVPlayer(playerItem: playerItem)
+            avPlayer.allowsExternalPlayback = true
             self.player = avPlayer
+            updateNowPlayingInfo()
             avPlayer.play()
         }
         .onDisappear {
             toastDismissTask?.cancel()
             player?.pause()
             player = nil
+            clearNowPlayingInfo()
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
     }
 
@@ -141,10 +149,67 @@ struct VideoPlayerSheet: View {
 
     private func configureAudioSession() {
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+            let mode: AVAudioSession.Mode = item.isAudioOnly ? .default : .moviePlayback
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: mode)
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
             // Non-fatal: AVPlayer still attempts playback
+        }
+    }
+
+    private func buildExternalMetadata() -> [AVMetadataItem] {
+        var items: [AVMetadataItem] = []
+
+        let titleItem = AVMutableMetadataItem()
+        titleItem.identifier = .commonIdentifierTitle
+        titleItem.value = item.title as NSString
+        titleItem.extendedLanguageTag = "und"
+        items.append(titleItem)
+
+        let artistName = (item.uploader?.isEmpty == false ? item.uploader : nil) ?? item.platformName
+        let artistItem = AVMutableMetadataItem()
+        artistItem.identifier = .commonIdentifierArtist
+        artistItem.value = artistName as NSString
+        artistItem.extendedLanguageTag = "und"
+        items.append(artistItem)
+
+        return items
+    }
+
+    private func updateNowPlayingInfo() {
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: item.title,
+            MPMediaItemPropertyArtist: (item.uploader?.isEmpty == false ? item.uploader : nil) ?? item.platformName,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: 0.0,
+            MPNowPlayingInfoPropertyPlaybackRate: 1.0
+        ]
+        if let duration = item.duration, duration.isFinite, duration > 0 {
+            info[MPMediaItemPropertyPlaybackDuration] = duration
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    private func clearNowPlayingInfo() {
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    }
+}
+
+private struct AVPlayerViewControllerWrapper: UIViewControllerRepresentable {
+    let player: AVPlayer
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let controller = AVPlayerViewController()
+        controller.player = player
+        controller.allowsPictureInPicturePlayback = true
+        controller.canStartPictureInPictureAutomaticallyFromInline = true
+        controller.entersFullScreenWhenPlaybackBegins = false
+        controller.updatesNowPlayingInfoCenter = true
+        return controller
+    }
+
+    func updateUIViewController(_ uiViewController: AVPlayerViewController, context: Context) {
+        if uiViewController.player !== player {
+            uiViewController.player = player
         }
     }
 }

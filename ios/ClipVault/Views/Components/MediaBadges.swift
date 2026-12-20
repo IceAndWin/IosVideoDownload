@@ -5,11 +5,13 @@ struct PlatformBadge: View {
     var customName: String? = nil
     var compact: Bool = false
 
+    @Environment(\.appLanguage) private var appLanguage
+
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: platform.sfSymbol)
                 .font(compact ? .caption2.weight(.semibold) : .caption.weight(.semibold))
-            Text(customName ?? platform.displayName)
+            Text(customName ?? platform.displayName(in: appLanguage))
                 .font(compact ? .caption2.weight(.semibold) : .caption.weight(.semibold))
                 .lineLimit(1)
         }

@@ -307,6 +307,8 @@ def test_download_post_and_get_streaming_with_temp_cleanup(
     [
         ("ERROR: Sign in to confirm you’re not a bot", "BOT_CHECK", 403),
         ("ERROR: This video is private", "PRIVATE_VIDEO", 403),
+        ("ERROR: [youtube] aO8X89Zrzq4: This video is not available", "GEO_BLOCKED", 403),
+        ("The uploader has not made this video available in your country", "GEO_BLOCKED", 403),
         ("ERROR: Unsupported URL: https://example.com", "UNSUPPORTED_URL", 400),
         ("ERROR: Something unexpected happened", "EXTRACTION_FAILED", 502),
     ],
@@ -329,6 +331,47 @@ def test_error_code_mapping(
     body = res.json()
     assert body["error_code"] == expected_code
     assert isinstance(body["detail"], str) and len(body["detail"]) > 0
+
+
+def test_youtube_geo_blocked_allows_profile_fallback_and_reports_best_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _mock_public_dns(monkeypatch)
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", _DummyYDL)
+
+    # First profile says unavailable, second profile succeeds -> should fallback and succeed
+    _DummyYDL.side_effects = [
+        Exception("ERROR: [youtube] aO8X89Zrzq4: This video is not available"),
+        {
+            "id": "yt_geo_fallback",
+            "title": "Fallback Success",
+            "duration": 20,
+            "extractor_key": "Youtube",
+            "formats": [{"vcodec": "avc1", "acodec": "mp4a", "width": 1280, "height": 720}],
+        },
+    ]
+
+    with TestClient(app) as client:
+        res_ok = client.post("/api/v1/extract", json={"url": "https://www.youtube.com/watch?v=yt_geo_fallback"})
+
+    assert res_ok.status_code == 200
+    assert len(_DummyYDL.calls) == 2
+
+    # All profiles fail, one with GEO_BLOCKED and later with generic error -> still raises GEO_BLOCKED
+    _DummyYDL.calls = []
+    _DummyYDL.side_effects = [
+        Exception("ERROR: [youtube] aO8X89Zrzq4: This video is not available"),
+        Exception("ERROR: Sign in to confirm you're not a bot"),
+        Exception("ERROR: Temporary network glitch"),
+        Exception("ERROR: Something unexpected happened"),
+    ]
+
+    with TestClient(app) as client:
+        res_err = client.post("/api/v1/extract", json={"url": "https://www.youtube.com/watch?v=aO8X89Zrzq4"})
+
+    assert res_err.status_code == 403
+    assert res_err.json()["error_code"] == "GEO_BLOCKED"
+    assert len(_DummyYDL.calls) == 4
 
 
 def test_duration_too_long_error(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -11,10 +11,14 @@ enum AppTheme: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
 
     var displayName: String {
+        displayName(in: AppLanguage.currentSelection())
+    }
+
+    func displayName(in language: AppLanguage) -> String {
         switch self {
-        case .system: return "Системная"
-        case .light: return "Светлая"
-        case .dark: return "Тёмная"
+        case .system: return L10n.t(ru: "Системная", en: "System", language: language)
+        case .light: return L10n.t(ru: "Светлая", en: "Light", language: language)
+        case .dark: return L10n.t(ru: "Тёмная", en: "Dark", language: language)
         }
     }
 
@@ -51,6 +55,10 @@ enum MediaPlatform: String, Codable, CaseIterable, Identifiable, Hashable, Senda
     }
 
     var displayName: String {
+        displayName(in: AppLanguage.currentSelection())
+    }
+
+    func displayName(in language: AppLanguage) -> String {
         switch self {
         case .tiktok: return "TikTok"
         case .youtube: return "YouTube"
@@ -62,7 +70,7 @@ enum MediaPlatform: String, Codable, CaseIterable, Identifiable, Hashable, Senda
         case .pinterest: return "Pinterest"
         case .twitch: return "Twitch"
         case .facebook: return "Facebook"
-        case .other: return "Другое"
+        case .other: return L10n.t(ru: "Другое", en: "Other", language: language)
         }
     }
 
@@ -109,12 +117,16 @@ enum DownloadsPlatformFilter: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
 
     var title: String {
+        title(in: AppLanguage.currentSelection())
+    }
+
+    func title(in language: AppLanguage) -> String {
         switch self {
-        case .all: return "Все"
+        case .all: return L10n.t(ru: "Все", en: "All", language: language)
         case .tiktok: return "TikTok"
         case .youtube: return "YouTube"
         case .instagram: return "Instagram"
-        case .other: return "Другие"
+        case .other: return L10n.t(ru: "Другие", en: "Other", language: language)
         }
     }
 
@@ -345,12 +357,16 @@ enum ServerHealthState: Equatable, Sendable {
     case offline(String)
 
     var badgeText: String {
+        badgeText(in: AppLanguage.currentSelection())
+    }
+
+    func badgeText(in language: AppLanguage) -> String {
         switch self {
-        case .unknown: return "Проверка..."
-        case .checking: return "Подключение..."
-        case .wakingUp: return "Просыпается"
-        case .online: return "Онлайн"
-        case .offline: return "Недоступен"
+        case .unknown: return L10n.t(ru: "Проверка...", en: "Checking...", language: language)
+        case .checking: return L10n.t(ru: "Подключение...", en: "Connecting...", language: language)
+        case .wakingUp: return L10n.t(ru: "Просыпается", en: "Waking up", language: language)
+        case .online: return L10n.t(ru: "Онлайн", en: "Online", language: language)
+        case .offline: return L10n.t(ru: "Недоступен", en: "Offline", language: language)
         }
     }
 
@@ -376,6 +392,7 @@ enum ClipVaultError: LocalizedError, Equatable, Sendable {
     case invalidVideoURL
     case unauthorized(detail: String? = nil)
     case rateLimited(detail: String? = nil)
+    case geoBlocked
     case serverError(detail: String, code: String?)
     case notFound
     case networkError(String)
@@ -385,68 +402,145 @@ enum ClipVaultError: LocalizedError, Equatable, Sendable {
     case fileMoveFailed(String)
 
     var errorDescription: String? {
+        localizedDescription(in: AppLanguage.currentSelection())
+    }
+
+    func localizedDescription(in language: AppLanguage) -> String {
         switch self {
         case .invalidBackendURL:
-            return "Указан некорректный адрес сервера в настройках."
+            return L10n.t(
+                ru: "Указан некорректный адрес сервера в настройках.",
+                en: "Invalid server URL specified in Settings.",
+                language: language
+            )
         case .invalidVideoURL:
-            return "Вставьте корректную ссылку на видео (http:// или https://)."
+            return L10n.t(
+                ru: "Вставьте корректную ссылку на видео (http:// или https://).",
+                en: "Paste a valid video link (http:// or https://).",
+                language: language
+            )
         case .unauthorized(let detail):
             if let detail = detail?.trimmingCharacters(in: .whitespacesAndNewlines),
                !detail.isEmpty,
-               Self.containsCyrillic(detail) {
+               Self.matchesLanguage(detail, language: language) {
                 return detail
             }
-            return "Доступ к серверу отклонён (401). Проверьте API-ключ в дополнительных настройках сервера."
+            return L10n.t(
+                ru: "Доступ к серверу отклонён (401). Проверьте API-ключ в дополнительных настройках сервера.",
+                en: "Server access denied (401). Check your API key in advanced server settings.",
+                language: language
+            )
         case .rateLimited(let detail):
             if let detail = detail?.trimmingCharacters(in: .whitespacesAndNewlines),
                !detail.isEmpty,
-               Self.containsCyrillic(detail) {
+               Self.matchesLanguage(detail, language: language) {
                 return detail
             }
-            return "Превышен лимит запросов к серверу (429). Пожалуйста, подождите немного и попробуйте снова."
+            return L10n.t(
+                ru: "Превышен лимит запросов к серверу (429). Пожалуйста, подождите немного и попробуйте снова.",
+                en: "Server rate limit exceeded (429). Please wait a moment and try again.",
+                language: language
+            )
+        case .geoBlocked:
+            return L10n.t(
+                ru: "Видео недоступно в регионе сервера (гео-ограничение или удалено).",
+                en: "This video is unavailable in the server's region (geo-restricted or removed).",
+                language: language
+            )
         case .serverError(let detail, let code):
-            return Self.localizedServerMessage(detail, code: code)
+            return Self.localizedServerMessage(detail, code: code, language: language)
         case .notFound:
-            return "Задача загрузки не найдена на сервере."
+            return L10n.t(
+                ru: "Задача загрузки не найдена на сервере.",
+                en: "Download job not found on the server.",
+                language: language
+            )
         case .networkError(let message):
-            return "Ошибка сети: \(message)"
+            return L10n.t(
+                ru: "Ошибка сети: \(message)",
+                en: "Network error: \(message)",
+                language: language
+            )
         case .timeout:
-            return "Сервер долго не отвечает (возможно, просыпается на Render). Попробуйте ещё раз."
+            return L10n.t(
+                ru: "Сервер долго не отвечает (возможно, просыпается на Render). Попробуйте ещё раз.",
+                en: "Server timed out (it may be waking up on Render). Please try again.",
+                language: language
+            )
         case .cancelled:
-            return "Загрузка отменена."
+            return L10n.t(
+                ru: "Загрузка отменена.",
+                en: "Download cancelled.",
+                language: language
+            )
         case .invalidResponse:
-            return "Получен некорректный ответ от сервера."
+            return L10n.t(
+                ru: "Получен некорректный ответ от сервера.",
+                en: "Received an invalid response from the server.",
+                language: language
+            )
         case .fileMoveFailed(let reason):
-            return "Не удалось сохранить файл на устройство: \(reason)"
+            return L10n.t(
+                ru: "Не удалось сохранить файл на устройство: \(reason)",
+                en: "Failed to save file to device: \(reason)",
+                language: language
+            )
         }
     }
 
-    private static func localizedServerMessage(_ detail: String, code: String?) -> String {
+    private static func localizedServerMessage(_ detail: String, code: String?, language: AppLanguage) -> String {
         let upperCode = code?.uppercased()
         if upperCode == "UNAUTHORIZED" {
-            return unauthorized(detail: detail).errorDescription ?? detail
+            return unauthorized(detail: detail).localizedDescription(in: language)
         }
         if upperCode == "RATE_LIMITED" {
-            return rateLimited(detail: detail).errorDescription ?? detail
+            return rateLimited(detail: detail).localizedDescription(in: language)
+        }
+        if upperCode == "GEO_BLOCKED" {
+            return geoBlocked.localizedDescription(in: language)
         }
 
         let lower = detail.lowercased()
         if lower.contains("unauthorized") || lower.contains("invalid api key") || lower.contains("api key") {
-            return unauthorized(detail: detail).errorDescription ?? detail
+            return unauthorized(detail: detail).localizedDescription(in: language)
         }
         if lower.contains("rate limit") || lower.contains("too many requests") {
-            return rateLimited(detail: detail).errorDescription ?? detail
+            return rateLimited(detail: detail).localizedDescription(in: language)
+        }
+        if lower.contains("geo") || lower.contains("not available in your country") || lower.contains("region") {
+            return geoBlocked.localizedDescription(in: language)
         }
         if lower.contains("unsupported") || lower.contains("unable to extract") {
-            return "Не удалось извлечь видео по этой ссылке. Проверьте, что ролик публичный и ссылка верная."
+            return L10n.t(
+                ru: "Не удалось извлечь видео по этой ссылке. Проверьте, что ролик публичный и ссылка верная.",
+                en: "Could not extract video from this link. Verify the video is public and the URL is correct.",
+                language: language
+            )
         }
         if lower.contains("private") || lower.contains("login") || lower.contains("sign in") {
-            return "Это видео скрыто или требует авторизации на платформе."
+            return L10n.t(
+                ru: "Это видео скрыто или требует авторизации на платформе.",
+                en: "This video is private or requires platform sign-in.",
+                language: language
+            )
         }
         if lower.contains("too large") || lower.contains("size") {
-            return "Файл слишком большой для обработки. Выберите качество ниже."
+            return L10n.t(
+                ru: "Файл слишком большой для обработки. Выберите качество ниже.",
+                en: "File is too large to process. Try selecting a lower quality.",
+                language: language
+            )
         }
         return detail
+    }
+
+    private static func matchesLanguage(_ text: String, language: AppLanguage) -> Bool {
+        switch language.resolved {
+        case .ru:
+            return containsCyrillic(text)
+        case .en:
+            return !containsCyrillic(text)
+        }
     }
 
     private static func containsCyrillic(_ text: String) -> Bool {
@@ -478,30 +572,36 @@ enum MediaFormatting {
         return String(format: "%d:%02d", minutes, secs)
     }
 
-    static func formatSpeed(_ bps: Int64) -> String {
+    static func formatSpeed(_ bps: Int64, language: AppLanguage = AppLanguage.currentSelection()) -> String {
         let clamped = max(0, bps)
         if clamped >= 1_000_000 {
-            return String(format: "%.1f МБ/с", Double(clamped) / 1_000_000.0)
+            let unit = L10n.t(ru: "МБ/с", en: "MB/s", language: language)
+            return String(format: "%.1f %@", Double(clamped) / 1_000_000.0, unit)
         }
         if clamped >= 1_000 {
             let kbps = Int((Double(clamped) / 1_000.0).rounded())
-            return "\(kbps) КБ/с"
+            let unit = L10n.t(ru: "КБ/с", en: "KB/s", language: language)
+            return "\(kbps) \(unit)"
         }
-        return "\(clamped) Б/с"
+        let unit = L10n.t(ru: "Б/с", en: "B/s", language: language)
+        return "\(clamped) \(unit)"
     }
 
-    static func formatETA(_ seconds: Int?) -> String? {
+    static func formatETA(_ seconds: Int?, language: AppLanguage = AppLanguage.currentSelection()) -> String? {
         guard let seconds, seconds > 0 else { return nil }
+        let secSuffix = L10n.t(ru: "с", en: "s", language: language)
+        let minSuffix = L10n.t(ru: "м", en: "m", language: language)
+        let hrSuffix = L10n.t(ru: "ч", en: "h", language: language)
         if seconds < 60 {
-            return "~\(seconds)с"
+            return "~\(seconds)\(secSuffix)"
         }
         let minutes = seconds / 60
         let secs = seconds % 60
         if minutes < 60 {
-            return secs > 0 ? "~\(minutes)м \(secs)с" : "~\(minutes)м"
+            return secs > 0 ? "~\(minutes)\(minSuffix) \(secs)\(secSuffix)" : "~\(minutes)\(minSuffix)"
         }
         let hours = minutes / 60
         let remMinutes = minutes % 60
-        return remMinutes > 0 ? "~\(hours)ч \(remMinutes)м" : "~\(hours)ч"
+        return remMinutes > 0 ? "~\(hours)\(hrSuffix) \(remMinutes)\(minSuffix)" : "~\(hours)\(hrSuffix)"
     }
 }

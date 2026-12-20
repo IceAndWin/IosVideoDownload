@@ -1,10 +1,11 @@
 import SwiftUI
 
 struct HomeView: View {
-    @Binding var selectedTab: ClipVaultTab
+    @Binding var selectedTab: Int
 
     @EnvironmentObject private var downloadManager: DownloadManager
     @EnvironmentObject private var libraryStore: LibraryStore
+    @Environment(\.appLanguage) private var appLanguage
     @AppStorage("backendBaseURL") private var backendBaseURL: String = APIClient.defaultBaseURL
 
     @FocusState private var isInputFocused: Bool
@@ -94,7 +95,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("ClipVault")
                     .font(.title2.weight(.bold))
-                Text("Сохраняйте видео без ограничений")
+                Text(L10n.t(ru: "Сохраняйте видео без ограничений", en: "Save videos without limits", language: appLanguage))
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
@@ -110,7 +111,7 @@ struct HomeView: View {
                     Circle()
                         .fill(downloadManager.serverHealth.badgeColor)
                         .frame(width: 8, height: 8)
-                    Text(downloadManager.serverHealth.badgeText)
+                    Text(downloadManager.serverHealth.badgeText(in: appLanguage))
                         .font(.caption.weight(.semibold))
                         .foregroundColor(.primary)
                 }
@@ -124,7 +125,13 @@ struct HomeView: View {
                 )
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Статус сервера: \(downloadManager.serverHealth.badgeText)")
+            .accessibilityLabel(
+                L10n.t(
+                    ru: "Статус сервера: \(downloadManager.serverHealth.badgeText(in: appLanguage))",
+                    en: "Server status: \(downloadManager.serverHealth.badgeText(in: appLanguage))",
+                    language: appLanguage
+                )
+            )
         }
         .padding(.top, 4)
     }
@@ -157,7 +164,7 @@ struct HomeView: View {
     private var urlInputCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
-                Text("Ссылка на видео")
+                Text(L10n.t(ru: "Ссылка на видео", en: "Video link", language: appLanguage))
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 if let platform = downloadManager.detectedPlatform {
@@ -172,7 +179,7 @@ struct HomeView: View {
                     .font(.subheadline.weight(.medium))
 
                 TextField(
-                    "Вставьте ссылку на видео...",
+                    L10n.t(ru: "Вставьте ссылку на видео...", en: "Paste a video link...", language: appLanguage),
                     text: Binding(
                         get: { downloadManager.urlInput },
                         set: { downloadManager.updateInput($0) }
@@ -195,7 +202,7 @@ struct HomeView: View {
                             .foregroundColor(.secondary)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Очистить ссылку")
+                    .accessibilityLabel(L10n.t(ru: "Очистить ссылку", en: "Clear link", language: appLanguage))
                 }
             }
             .padding(.horizontal, 12)
@@ -208,7 +215,7 @@ struct HomeView: View {
                     isInputFocused = false
                     downloadManager.pasteFromClipboard()
                 } label: {
-                    Label("Вставить", systemImage: "doc.on.clipboard")
+                    Label(L10n.t(ru: "Вставить", en: "Paste", language: appLanguage), systemImage: "doc.on.clipboard")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
@@ -222,7 +229,7 @@ struct HomeView: View {
                 Button {
                     triggerExtract()
                 } label: {
-                    Label("Найти видео", systemImage: "magnifyingglass")
+                    Label(L10n.t(ru: "Найти видео", en: "Find Video", language: appLanguage), systemImage: "magnifyingglass")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
@@ -246,12 +253,18 @@ struct HomeView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSubmitURL || downloadManager.isBusy)
-                .accessibilityLabel("Быстрое скачивание в лучшем качестве")
+                .accessibilityLabel(L10n.t(ru: "Быстрое скачивание в лучшем качестве", en: "Quick download in best quality", language: appLanguage))
             }
 
-            Text("Подсказка: можно вставить весь текст из кнопки «Поделиться» — ссылка извлечётся автоматически. Молния ⚡ скачивает сразу в лучшем качестве.")
-                .font(.caption2)
-                .foregroundColor(.secondary)
+            Text(
+                L10n.t(
+                    ru: "Подсказка: можно вставить весь текст из кнопки «Поделиться» — ссылка извлечётся автоматически. Молния ⚡ скачивает сразу в лучшем качестве.",
+                    en: "Tip: you can paste full Share text — the link is extracted automatically. Lightning ⚡ downloads immediately in best quality.",
+                    language: appLanguage
+                )
+            )
+            .font(.caption2)
+            .foregroundColor(.secondary)
         }
         .padding(16)
         .background(Color(.secondarySystemGroupedBackground))
@@ -269,26 +282,26 @@ struct HomeView: View {
             HStack(spacing: 12) {
                 ProgressView()
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Анализируем ссылку...")
+                    Text(L10n.t(ru: "Анализируем ссылку...", en: "Analyzing link...", language: appLanguage))
                         .font(.subheadline.weight(.semibold))
                     if downloadManager.isServerWakingUpHint {
                         if downloadManager.isServerOnline {
-                            Text("Обрабатываем форматы на сервере, ещё пару секунд...")
+                            Text(L10n.t(ru: "Обрабатываем форматы на сервере, ещё пару секунд...", en: "Processing formats on server, a few more seconds...", language: appLanguage))
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         } else {
-                            Text("Сервер просыпается, подождите...")
+                            Text(L10n.t(ru: "Сервер просыпается, подождите...", en: "Server is waking up, please wait...", language: appLanguage))
                                 .font(.caption)
                                 .foregroundColor(.orange)
                         }
                     } else {
-                        Text("Получаем доступные форматы и превью")
+                        Text(L10n.t(ru: "Получаем доступные форматы и превью", en: "Fetching available formats and preview", language: appLanguage))
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
                 }
                 Spacer()
-                Button("Отмена") {
+                Button(L10n.t(ru: "Отмена", en: "Cancel", language: appLanguage)) {
                     downloadManager.cancelCurrentOperation()
                 }
                 .font(.caption.weight(.semibold))
@@ -304,25 +317,40 @@ struct HomeView: View {
         switch downloadManager.downloadPhase {
         case .preparing:
             if !downloadManager.isServerOnline && downloadManager.isServerWakingUpHint {
-                return ("Сервер просыпается, подождите...", true)
+                return (L10n.t(ru: "Сервер просыпается, подождите...", en: "Server is waking up, please wait...", language: appLanguage), true)
             }
-            return ("Подготовка потока...", false)
+            return (L10n.t(ru: "Подготовка потока...", en: "Preparing stream...", language: appLanguage), false)
         case .serverDownloading(let percent, let speedBps, let etaSeconds):
-            var parts = ["Загрузка на сервере: \(Int(min(100, max(0, percent)).rounded()))%"]
+            let pct = Int(min(100, max(0, percent)).rounded())
+            var parts = [
+                L10n.t(
+                    ru: "Загрузка на сервере: \(pct)%",
+                    en: "Downloading on server: \(pct)%",
+                    language: appLanguage
+                )
+            ]
             if let speedBps, speedBps > 0 {
-                parts.append(MediaFormatting.formatSpeed(speedBps))
+                parts.append(MediaFormatting.formatSpeed(speedBps, language: appLanguage))
             }
-            if let etaText = MediaFormatting.formatETA(etaSeconds) {
+            if let etaText = MediaFormatting.formatETA(etaSeconds, language: appLanguage) {
                 parts.append(etaText)
             }
             return (parts.joined(separator: " · "), false)
         case .serverMerging:
-            return ("Сборка MP4 со звуком...", false)
+            return (L10n.t(ru: "Сборка MP4 со звуком...", en: "Merging MP4 with audio...", language: appLanguage), false)
         case .transferring(let progress):
             if let progress {
-                return ("Сохранение на iPhone: \(Int(min(100, max(0, progress * 100)).rounded()))%", false)
+                let pct = Int(min(100, max(0, progress * 100)).rounded())
+                return (
+                    L10n.t(
+                        ru: "Сохранение на iPhone: \(pct)%",
+                        en: "Saving to iPhone: \(pct)%",
+                        language: appLanguage
+                    ),
+                    false
+                )
             }
-            return ("Подключение к потоку...", false)
+            return (L10n.t(ru: "Подключение к потоку...", en: "Connecting to stream...", language: appLanguage), false)
         }
     }
 
@@ -334,7 +362,7 @@ struct HomeView: View {
                     .foregroundColor(.accentColor)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(downloadManager.activeDownloadTitle ?? "Загрузка медиа...")
+                    Text(downloadManager.activeDownloadTitle ?? L10n.t(ru: "Загрузка медиа...", en: "Downloading media...", language: appLanguage))
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
 
@@ -355,7 +383,7 @@ struct HomeView: View {
                         .foregroundColor(.secondary)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Отменить загрузку")
+                .accessibilityLabel(L10n.t(ru: "Отменить загрузку", en: "Cancel download", language: appLanguage))
             }
 
             if let progress = downloadManager.downloadProgress {
@@ -398,7 +426,7 @@ struct HomeView: View {
                             await downloadManager.retryLastAction(baseURL: backendBaseURL)
                         }
                     } label: {
-                        Label("Повторить", systemImage: "arrow.clockwise")
+                        Label(L10n.t(ru: "Повторить", en: "Retry", language: appLanguage), systemImage: "arrow.clockwise")
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
@@ -426,7 +454,7 @@ struct HomeView: View {
                 .foregroundColor(.green)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("Видео сохранено!")
+                Text(L10n.t(ru: "Видео сохранено!", en: "Video saved!", language: appLanguage))
                     .font(.subheadline.weight(.semibold))
                 Text("\(item.qualityLabel) · \(item.formattedFileSize)")
                     .font(.caption)
@@ -435,7 +463,7 @@ struct HomeView: View {
 
             Spacer()
 
-            Button("Смотреть") {
+            Button(L10n.t(ru: "Смотреть", en: "Watch", language: appLanguage)) {
                 playingItem = item
             }
             .font(.caption.weight(.semibold))
@@ -445,8 +473,8 @@ struct HomeView: View {
             .foregroundColor(.green)
             .clipShape(Capsule())
 
-            Button("Загрузки") {
-                selectedTab = .downloads
+            Button(L10n.t(ru: "Загрузки", en: "Downloads", language: appLanguage)) {
+                selectedTab = 1
             }
             .font(.caption.weight(.semibold))
             .padding(.horizontal, 10)
@@ -499,7 +527,7 @@ struct HomeView: View {
 
             if !extract.formats.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Выберите качество")
+                    Text(L10n.t(ru: "Выберите качество", en: "Select quality", language: appLanguage))
                         .font(.caption.weight(.semibold))
                         .foregroundColor(.secondary)
 
@@ -526,9 +554,9 @@ struct HomeView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "arrow.down.to.line")
                     if let format = downloadManager.selectedFormat ?? extract.formats.first {
-                        Text("Скачать · \(format.quality)")
+                        Text("\(L10n.t(ru: "Скачать", en: "Download", language: appLanguage)) · \(format.quality)")
                     } else {
-                        Text("Скачать")
+                        Text(L10n.t(ru: "Скачать", en: "Download", language: appLanguage))
                     }
                 }
                 .font(.headline)
@@ -586,7 +614,7 @@ struct HomeView: View {
     private var recentVideosSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Последние видео")
+                Text(L10n.t(ru: "Последние видео", en: "Recent Videos", language: appLanguage))
                     .font(.title3.weight(.bold))
                 Spacer()
                 if !libraryStore.recentItems.isEmpty {
@@ -605,9 +633,9 @@ struct HomeView: View {
                     Image(systemName: "clock.arrow.circlepath")
                         .font(.system(size: 32))
                         .foregroundColor(.secondary)
-                    Text("Пока нет недавних видео")
+                    Text(L10n.t(ru: "Пока нет недавних видео", en: "No recent videos yet", language: appLanguage))
                         .font(.subheadline.weight(.semibold))
-                    Text("Вставьте ссылку выше, чтобы найти и сохранить первое видео")
+                    Text(L10n.t(ru: "Вставьте ссылку выше, чтобы найти и сохранить первое видео", en: "Paste a link above to find and save your first video", language: appLanguage))
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
@@ -663,7 +691,7 @@ struct HomeView: View {
                 }
 
                 if downloaded != nil {
-                    Text("Скачано")
+                    Text(L10n.t(ru: "Скачано", en: "Downloaded", language: appLanguage))
                         .font(.caption2.weight(.semibold))
                         .foregroundColor(.green)
                         .padding(.horizontal, 7)
@@ -684,7 +712,7 @@ struct HomeView: View {
                         .foregroundColor(.accentColor)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Воспроизвести")
+                .accessibilityLabel(L10n.t(ru: "Воспроизвести", en: "Play", language: appLanguage))
             } else {
                 Button {
                     downloadManager.loadRecentForReDownload(recent, baseURL: backendBaseURL)
@@ -695,7 +723,7 @@ struct HomeView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(downloadManager.isBusy)
-                .accessibilityLabel("Загрузить снова")
+                .accessibilityLabel(L10n.t(ru: "Загрузить снова", en: "Download again", language: appLanguage))
             }
         }
         .padding(12)

@@ -272,6 +272,22 @@ def _map_ytdlp_error(exc: Exception, *, is_download: bool = False) -> MediaError
             status_code=403,
         )
 
+    geo_markers = (
+        "this video is not available",
+        "video unavailable",
+        "not available in your country",
+        "geo-restricted",
+        "blocked it in your country",
+        "has not made this video available",
+        "copyright grounds",
+    )
+    if any(marker in msg for marker in geo_markers):
+        return MediaError(
+            "GEO_BLOCKED",
+            "Видео недоступно в регионе сервера (гео-ограничение или удалено платформой).",
+            status_code=403,
+        )
+
     if "file is larger than max-filesize" in msg or "max-filesize" in msg:
         return MediaError(
             "DOWNLOAD_FAILED",
@@ -442,6 +458,33 @@ def build_curated_formats(info: dict[str, Any], duration: int | None) -> list[Vi
     return curated
 
 
+def _ytdlp_error_priority(err: MediaError) -> int:
+    """Rank mapped yt-dlp errors so specific failure reasons outrank generic ones."""
+    if err.error_code == "GEO_BLOCKED":
+        return 3
+    if err.error_code == "BOT_CHECK":
+        return 2
+    if err.error_code == "DOWNLOAD_FAILED" and err.status_code == 400:
+        return 2
+    return 1
+
+
+def _update_best_ytdlp_error(
+    exc: Exception,
+    *,
+    is_download: bool,
+    current_best: tuple[MediaError, Exception] | None,
+) -> tuple[MediaError, Exception]:
+    """Map a yt-dlp exception, raising immediately on definitive errors or keeping the best fallback error."""
+    mapped = _map_ytdlp_error(exc, is_download=is_download)
+    # Do not retry other client profiles for definitively unsupported/private links
+    if mapped.error_code in {"UNSUPPORTED_URL", "PRIVATE_VIDEO"}:
+        raise mapped from exc
+    if current_best is None or _ytdlp_error_priority(mapped) >= _ytdlp_error_priority(current_best[0]):
+        return (mapped, exc)
+    return current_best
+
+
 def _run_ytdlp_extract(url: str, settings: Settings) -> dict[str, Any]:
     """Synchronously extract video info with YouTube client profile fallbacks."""
     platform_id, _ = detect_platform(url)
@@ -449,7 +492,7 @@ def _run_ytdlp_extract(url: str, settings: Settings) -> dict[str, Any]:
         _YOUTUBE_CLIENT_PROFILES if platform_id == "youtube" else ((None, True),)
     )
 
-    last_exc: Exception | None = None
+    best_error: tuple[MediaError, Exception] | None = None
     with _cookies_file_context(settings.ytdlp_cookies_b64) as cookie_file:
         for profile, use_cookies in profiles:
             ydl_opts: dict[str, Any] = {
@@ -477,14 +520,10 @@ def _run_ytdlp_extract(url: str, settings: Settings) -> dict[str, Any]:
             except MediaError:
                 raise
             except Exception as exc:
-                last_exc = exc
-                mapped = _map_ytdlp_error(exc, is_download=False)
-                # Do not retry other client profiles for definitively unsupported/private links
-                if mapped.error_code in {"UNSUPPORTED_URL", "PRIVATE_VIDEO"}:
-                    raise mapped from exc
+                best_error = _update_best_ytdlp_error(exc, is_download=False, current_best=best_error)
 
-    assert last_exc is not None
-    raise _map_ytdlp_error(last_exc, is_download=False) from last_exc
+    assert best_error is not None
+    raise best_error[0] from best_error[1]
 
 
 async def extract_info(url: str, settings: Settings | None = None) -> ExtractResponse:
@@ -1021,7 +1060,7 @@ def _run_ytdlp_download(
         _YOUTUBE_CLIENT_PROFILES if platform_id == "youtube" else ((None, True),)
     )
 
-    last_exc: Exception | None = None
+    best_error: tuple[MediaError, Exception] | None = None
     extracted_info: dict[str, Any] | None = None
 
     with _cookies_file_context(settings.ytdlp_cookies_b64) as cookie_file:
@@ -1050,13 +1089,10 @@ def _run_ytdlp_download(
             except (MediaError, DownloadCancelledError):
                 raise
             except Exception as exc:
-                last_exc = exc
-                mapped = _map_ytdlp_error(exc, is_download=True)
-                if mapped.error_code in {"UNSUPPORTED_URL", "PRIVATE_VIDEO"}:
-                    raise mapped from exc
+                best_error = _update_best_ytdlp_error(exc, is_download=True, current_best=best_error)
         else:
-            assert last_exc is not None
-            raise _map_ytdlp_error(last_exc, is_download=True) from last_exc
+            assert best_error is not None
+            raise best_error[0] from best_error[1]
 
     if cancel_event is not None and cancel_event.is_set():
         raise DownloadCancelledError("Download cancelled.")

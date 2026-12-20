@@ -11,13 +11,25 @@ enum PhotoSaveError: LocalizedError, Sendable {
     var errorDescription: String? {
         switch self {
         case .permissionDenied:
-            return "Нет доступа к «Фото». Разрешите добавление в Настройках iOS → ClipVault → Фото."
+            return L10n.t(
+                ru: "Нет доступа к «Фото». Разрешите добавление в Настройках iOS → ClipVault → Фото.",
+                en: "No access to Photos. Allow adding in iOS Settings → ClipVault → Photos."
+            )
         case .audioNotSupported:
-            return "Аудиофайлы (MP3) нельзя сохранить в «Фото». Используйте «Поделиться», чтобы сохранить в «Файлы»."
+            return L10n.t(
+                ru: "Аудиофайлы (MP3) нельзя сохранить в «Фото». Используйте «Поделиться», чтобы сохранить в «Файлы».",
+                en: "Audio files (MP3) cannot be saved to Photos. Use Share to save to Files."
+            )
         case .fileMissing:
-            return "Локальный файл не найден на устройстве."
+            return L10n.t(
+                ru: "Локальный файл не найден на устройстве.",
+                en: "Local file not found on device."
+            )
         case .saveFailed(let message):
-            return "Не удалось сохранить в «Фото»: \(message)"
+            return L10n.t(
+                ru: "Не удалось сохранить в «Фото»: \(message)",
+                en: "Failed to save to Photos: \(message)"
+            )
         }
     }
 }
