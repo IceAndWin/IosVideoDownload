@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: clipvault-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    plan: free
+    envVars:
+      - key: MAX_DURATION_SECONDS
+        value: "1200"
+      - key: MAX_FILESIZE_MB
+        value: "200"
+      - key: TMP_TTL_SECONDS
+        value: "900"
+      - key: MAX_CONCURRENT_DOWNLOADS
+        value: "1"
