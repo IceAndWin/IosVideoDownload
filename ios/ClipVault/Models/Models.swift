@@ -223,6 +223,65 @@ struct APIErrorResponse: Codable, Sendable {
     }
 }
 
+struct JobStatusResponse: Codable, Equatable, Sendable {
+    let jobId: String
+    let mode: String
+    let status: String
+    let stage: String
+    let percent: Double
+    let speedBps: Int64?
+    let etaSeconds: Int?
+    let detail: String?
+    let errorCode: String?
+
+    enum CodingKeys: String, CodingKey {
+        case jobId = "job_id"
+        case mode
+        case status
+        case stage
+        case percent
+        case speedBps = "speed_bps"
+        case etaSeconds = "eta_seconds"
+        case detail
+        case errorCode = "error_code"
+    }
+
+    init(
+        jobId: String,
+        mode: String,
+        status: String,
+        stage: String,
+        percent: Double,
+        speedBps: Int64?,
+        etaSeconds: Int?,
+        detail: String?,
+        errorCode: String?
+    ) {
+        self.jobId = jobId
+        self.mode = mode
+        self.status = status
+        self.stage = stage
+        self.percent = percent
+        self.speedBps = speedBps
+        self.etaSeconds = etaSeconds
+        self.detail = detail
+        self.errorCode = errorCode
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        jobId = try container.decode(String.self, forKey: .jobId)
+        mode = try container.decode(String.self, forKey: .mode)
+        status = try container.decode(String.self, forKey: .status)
+        stage = try container.decodeIfPresent(String.self, forKey: .stage) ?? status
+        percent = try container.decodeIfPresent(Double.self, forKey: .percent) ?? 0
+        speedBps = try container.decodeIfPresent(Int64.self, forKey: .speedBps)
+        etaSeconds = try container.decodeIfPresent(Int.self, forKey: .etaSeconds)
+        detail = try container.decodeIfPresent(String.self, forKey: .detail)
+        errorCode = try container.decodeIfPresent(String.self, forKey: .errorCode)
+    }
+}
+
 // MARK: - Local Persistence Models
 
 struct DownloadedItem: Codable, Identifiable, Hashable, Sendable {
@@ -305,10 +364,18 @@ enum ServerHealthState: Equatable, Sendable {
     }
 }
 
+enum DownloadPhase: Equatable, Sendable {
+    case preparing
+    case serverDownloading(percent: Double, speedBps: Int64?, etaSeconds: Int?)
+    case serverMerging
+    case transferring(progress: Double?)
+}
+
 enum ClipVaultError: LocalizedError, Equatable, Sendable {
     case invalidBackendURL
     case invalidVideoURL
     case serverError(detail: String, code: String?)
+    case notFound
     case networkError(String)
     case timeout
     case cancelled
@@ -323,6 +390,8 @@ enum ClipVaultError: LocalizedError, Equatable, Sendable {
             return "Вставьте корректную ссылку на видео (http:// или https://)."
         case .serverError(let detail, _):
             return Self.localizedServerMessage(detail)
+        case .notFound:
+            return "Задача загрузки не найдена на сервере."
         case .networkError(let message):
             return "Ошибка сети: \(message)"
         case .timeout:
@@ -371,5 +440,32 @@ enum MediaFormatting {
             return String(format: "%d:%02d:%02d", hours, minutes, secs)
         }
         return String(format: "%d:%02d", minutes, secs)
+    }
+
+    static func formatSpeed(_ bps: Int64) -> String {
+        let clamped = max(0, bps)
+        if clamped >= 1_000_000 {
+            return String(format: "%.1f МБ/с", Double(clamped) / 1_000_000.0)
+        }
+        if clamped >= 1_000 {
+            let kbps = Int((Double(clamped) / 1_000.0).rounded())
+            return "\(kbps) КБ/с"
+        }
+        return "\(clamped) Б/с"
+    }
+
+    static func formatETA(_ seconds: Int?) -> String? {
+        guard let seconds, seconds > 0 else { return nil }
+        if seconds < 60 {
+            return "~\(seconds)с"
+        }
+        let minutes = seconds / 60
+        let secs = seconds % 60
+        if minutes < 60 {
+            return secs > 0 ? "~\(minutes)м \(secs)с" : "~\(minutes)м"
+        }
+        let hours = minutes / 60
+        let remMinutes = minutes % 60
+        return remMinutes > 0 ? "~\(hours)ч \(remMinutes)м" : "~\(hours)ч"
     }
 }

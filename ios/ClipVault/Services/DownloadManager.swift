@@ -20,6 +20,7 @@ final class DownloadManager: ObservableObject {
 
     @Published var isDownloading: Bool = false
     @Published var downloadProgress: Double?
+    @Published var downloadPhase: DownloadPhase = .preparing
     @Published var isServerWakingUpHint: Bool = false
     @Published var activeDownloadTitle: String?
     @Published var lastCompletedItem: DownloadedItem?
@@ -31,6 +32,8 @@ final class DownloadManager: ObservableObject {
     private let libraryStore: LibraryStore
     private var activeTask: Task<Void, Never>?
     private var activeOperationID = UUID()
+    private var activeServerJobId: String?
+    private var activeJobBaseURL: String?
 
     init(libraryStore: LibraryStore, apiClient: APIClient = APIClient()) {
         self.libraryStore = libraryStore
@@ -132,12 +135,14 @@ final class DownloadManager: ObservableObject {
         extractResult = nil
         selectedFormat = nil
 
+        cancelActiveServerJobIfNeeded()
         activeTask?.cancel()
         let opID = UUID()
         activeOperationID = opID
         isExtracting = true
         isDownloading = false
         downloadProgress = nil
+        downloadPhase = .preparing
         activeDownloadTitle = nil
         isServerWakingUpHint = false
 
@@ -175,15 +180,18 @@ final class DownloadManager: ObservableObject {
     // MARK: - Download Media
 
     func startDownload(extract: ExtractResponse, format: VideoFormat, baseURL: String) async {
+        cancelActiveServerJobIfNeeded()
         activeTask?.cancel()
         let opID = UUID()
         activeOperationID = opID
+        activeJobBaseURL = baseURL
         errorMessage = nil
         lastFailedAction = nil
         lastCompletedItem = nil
         isExtracting = false
         isDownloading = true
         downloadProgress = nil
+        downloadPhase = .preparing
         activeDownloadTitle = extract.title
         isServerWakingUpHint = false
 
@@ -196,24 +204,21 @@ final class DownloadManager: ObservableObject {
                 if self.activeOperationID == opID {
                     self.isDownloading = false
                     self.downloadProgress = nil
+                    self.downloadPhase = .preparing
                     self.isServerWakingUpHint = false
                     self.activeDownloadTitle = nil
+                    self.activeServerJobId = nil
+                    self.activeJobBaseURL = nil
                 }
             }
 
             do {
-                let result = try await self.apiClient.downloadMedia(
-                    url: extract.url,
-                    formatId: format.id,
-                    preferredExt: format.ext,
-                    baseURL: baseURL
-                ) { [weak self] progress in
-                    Task { @MainActor in
-                        guard let self, self.activeOperationID == opID else { return }
-                        self.isServerWakingUpHint = false
-                        self.downloadProgress = progress
-                    }
-                }
+                let result = try await self.performDownloadFlow(
+                    extract: extract,
+                    format: format,
+                    baseURL: baseURL,
+                    opID: opID
+                )
 
                 guard !Task.isCancelled, self.activeOperationID == opID else { return }
 
@@ -238,6 +243,8 @@ final class DownloadManager: ObservableObject {
 
                 self.libraryStore.addDownloadedItem(item)
                 self.lastCompletedItem = item
+            } catch is CancellationError {
+                // Cancelled intentionally by user
             } catch let error as ClipVaultError where error == .cancelled {
                 // Cancelled intentionally by user
             } catch {
@@ -249,6 +256,159 @@ final class DownloadManager: ObservableObject {
 
         activeTask = task
         await task.value
+    }
+
+    private func performDownloadFlow(
+        extract: ExtractResponse,
+        format: VideoFormat,
+        baseURL: String,
+        opID: UUID
+    ) async throws -> DownloadResult {
+        let createdJob: JobStatusResponse?
+        do {
+            createdJob = try await apiClient.createDownloadJob(
+                url: extract.url,
+                formatId: format.id,
+                baseURL: baseURL
+            )
+        } catch ClipVaultError.notFound {
+            // Backward compatibility with servers that do not expose /api/v1/jobs
+            createdJob = nil
+        }
+
+        guard !Task.isCancelled, activeOperationID == opID else {
+            throw ClipVaultError.cancelled
+        }
+
+        guard let job = createdJob else {
+            return try await downloadDirectStream(
+                extract: extract,
+                format: format,
+                baseURL: baseURL,
+                opID: opID
+            )
+        }
+
+        if job.mode == "direct" {
+            return try await downloadDirectStream(
+                extract: extract,
+                format: format,
+                baseURL: baseURL,
+                opID: opID
+            )
+        }
+
+        return try await runServerJobAndDownload(
+            initialJob: job,
+            preferredExt: format.ext,
+            baseURL: baseURL,
+            opID: opID
+        )
+    }
+
+    private func downloadDirectStream(
+        extract: ExtractResponse,
+        format: VideoFormat,
+        baseURL: String,
+        opID: UUID
+    ) async throws -> DownloadResult {
+        isServerWakingUpHint = false
+        downloadPhase = .transferring(progress: nil)
+
+        return try await apiClient.downloadMedia(
+            url: extract.url,
+            formatId: format.id,
+            preferredExt: format.ext,
+            baseURL: baseURL
+        ) { [weak self] progress in
+            Task { @MainActor in
+                guard let self, self.activeOperationID == opID else { return }
+                self.isServerWakingUpHint = false
+                self.downloadPhase = .transferring(progress: progress)
+                self.downloadProgress = progress
+            }
+        }
+    }
+
+    private func runServerJobAndDownload(
+        initialJob: JobStatusResponse,
+        preferredExt: String,
+        baseURL: String,
+        opID: UUID
+    ) async throws -> DownloadResult {
+        activeServerJobId = initialJob.jobId
+        var currentJob = initialJob
+
+        while true {
+            try Task.checkCancellation()
+            guard activeOperationID == opID else {
+                throw ClipVaultError.cancelled
+            }
+
+            if currentJob.status == "failed" || currentJob.stage == "failed" {
+                throw ClipVaultError.serverError(
+                    detail: currentJob.detail ?? "Не удалось скачать видео.",
+                    code: currentJob.errorCode
+                )
+            }
+
+            if currentJob.status == "ready" || currentJob.stage == "ready" {
+                break
+            }
+
+            isServerWakingUpHint = false
+            if currentJob.stage == "merging" || currentJob.status == "merging" {
+                downloadPhase = .serverMerging
+                downloadProgress = 0.78
+            } else {
+                downloadPhase = .serverDownloading(
+                    percent: currentJob.percent,
+                    speedBps: currentJob.speedBps,
+                    etaSeconds: currentJob.etaSeconds
+                )
+                downloadProgress = min(0.75, max(0.0, (currentJob.percent / 100.0) * 0.75))
+            }
+
+            try await Task.sleep(nanoseconds: 600_000_000)
+            try Task.checkCancellation()
+            guard activeOperationID == opID else {
+                throw ClipVaultError.cancelled
+            }
+
+            currentJob = try await apiClient.getDownloadJob(
+                jobId: initialJob.jobId,
+                baseURL: baseURL
+            )
+        }
+
+        guard !Task.isCancelled, activeOperationID == opID else {
+            throw ClipVaultError.cancelled
+        }
+
+        downloadPhase = .transferring(progress: 0)
+        downloadProgress = 0.80
+
+        let result = try await apiClient.downloadJobFile(
+            jobId: initialJob.jobId,
+            preferredExt: preferredExt,
+            baseURL: baseURL
+        ) { [weak self] progress in
+            Task { @MainActor in
+                guard let self, self.activeOperationID == opID else { return }
+                self.isServerWakingUpHint = false
+                self.downloadPhase = .transferring(progress: progress)
+                if let progress {
+                    self.downloadProgress = 0.80 + (min(1.0, max(0.0, progress)) * 0.20)
+                } else {
+                    self.downloadProgress = 0.80
+                }
+            }
+        }
+
+        if activeOperationID == opID {
+            activeServerJobId = nil
+        }
+        return result
     }
 
     // MARK: - Quick 1-Tap Download
@@ -275,12 +435,14 @@ final class DownloadManager: ObservableObject {
     // MARK: - Cancel & Retry
 
     func cancelCurrentOperation() {
+        cancelActiveServerJobIfNeeded()
         activeOperationID = UUID()
         activeTask?.cancel()
         activeTask = nil
         isExtracting = false
         isDownloading = false
         downloadProgress = nil
+        downloadPhase = .preparing
         isServerWakingUpHint = false
         activeDownloadTitle = nil
     }
@@ -303,11 +465,25 @@ final class DownloadManager: ObservableObject {
 
     // MARK: - Helpers
 
+    private func cancelActiveServerJobIfNeeded() {
+        guard let jobId = activeServerJobId, let baseURL = activeJobBaseURL else {
+            activeServerJobId = nil
+            activeJobBaseURL = nil
+            return
+        }
+        activeServerJobId = nil
+        activeJobBaseURL = nil
+        let client = apiClient
+        Task.detached {
+            await client.cancelDownloadJob(jobId: jobId, baseURL: baseURL)
+        }
+    }
+
     private func startColdStartTimer(for opID: UUID) -> Task<Void, Never> {
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             guard !Task.isCancelled, let self, self.activeOperationID == opID else { return }
-            if self.isExtracting || (self.isDownloading && self.downloadProgress == nil) {
+            if self.isExtracting || (self.isDownloading && self.downloadPhase == .preparing && self.downloadProgress == nil) {
                 self.isServerWakingUpHint = true
             }
         }

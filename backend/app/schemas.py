@@ -29,7 +29,13 @@ ErrorCode = Literal[
     "EXTRACTION_FAILED",
     "DOWNLOAD_FAILED",
     "SERVER_BUSY",
+    "JOB_NOT_FOUND",
+    "JOB_NOT_READY",
 ]
+
+JobMode = Literal["direct", "server_job"]
+JobStatus = Literal["downloading", "merging", "ready", "failed", "cancelled"]
+JobStage = Literal["downloading", "merging", "ready", "failed", "cancelled"]
 
 
 class RootResponse(BaseModel):
@@ -84,3 +90,19 @@ class ExtractResponse(BaseModel):
 class ErrorResponse(BaseModel):
     detail: str
     error_code: ErrorCode
+
+
+class JobStatusResponse(BaseModel):
+    job_id: str
+    mode: JobMode
+    status: JobStatus
+    stage: JobStage
+    percent: float = 0.0
+    speed_bps: int | None = None
+    eta_seconds: int | None = None
+    detail: str | None = None
+    error_code: ErrorCode | None = None
+
+
+class JobCancelResponse(BaseModel):
+    status: Literal["cancelled"] = "cancelled"

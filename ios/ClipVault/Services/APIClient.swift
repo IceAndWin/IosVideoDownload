@@ -141,6 +141,106 @@ final class APIClient: Sendable {
         }
     }
 
+    // MARK: - Server Download Jobs API
+
+    func createDownloadJob(
+        url videoURL: String,
+        formatId: String,
+        baseURL: String
+    ) async throws -> JobStatusResponse {
+        let base = try Self.normalizedBaseURL(baseURL)
+        let endpoint = base.appendingPathComponent("api/v1/jobs")
+
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 60
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = try JSONEncoder().encode(DownloadRequest(url: videoURL, formatId: formatId))
+
+        let (data, response) = try await performDataRequest(request)
+        guard let http = response as? HTTPURLResponse else {
+            throw ClipVaultError.invalidResponse
+        }
+        if http.statusCode == 404 {
+            throw ClipVaultError.notFound
+        }
+        guard (200...299).contains(http.statusCode) else {
+            throw parseServerError(data: data, statusCode: http.statusCode)
+        }
+
+        do {
+            return try JSONDecoder().decode(JobStatusResponse.self, from: data)
+        } catch {
+            throw ClipVaultError.invalidResponse
+        }
+    }
+
+    func getDownloadJob(jobId: String, baseURL: String) async throws -> JobStatusResponse {
+        let base = try Self.normalizedBaseURL(baseURL)
+        let endpoint = base
+            .appendingPathComponent("api/v1/jobs")
+            .appendingPathComponent(jobId)
+
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+
+        let (data, response) = try await performDataRequest(request)
+        guard let http = response as? HTTPURLResponse else {
+            throw ClipVaultError.invalidResponse
+        }
+        if http.statusCode == 404 {
+            throw ClipVaultError.notFound
+        }
+        guard (200...299).contains(http.statusCode) else {
+            throw parseServerError(data: data, statusCode: http.statusCode)
+        }
+
+        do {
+            return try JSONDecoder().decode(JobStatusResponse.self, from: data)
+        } catch {
+            throw ClipVaultError.invalidResponse
+        }
+    }
+
+    func cancelDownloadJob(jobId: String, baseURL: String) async {
+        guard let base = try? Self.normalizedBaseURL(baseURL) else { return }
+        let endpoint = base
+            .appendingPathComponent("api/v1/jobs")
+            .appendingPathComponent(jobId)
+
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "DELETE"
+        request.timeoutInterval = 10
+
+        _ = try? await URLSession.shared.data(for: request)
+    }
+
+    func downloadJobFile(
+        jobId: String,
+        preferredExt: String,
+        baseURL: String,
+        onProgress: @Sendable @escaping (Double?) -> Void
+    ) async throws -> DownloadResult {
+        let base = try Self.normalizedBaseURL(baseURL)
+        let endpoint = base
+            .appendingPathComponent("api/v1/jobs")
+            .appendingPathComponent(jobId)
+            .appendingPathComponent("file")
+
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 180
+
+        return try await performDownload(
+            request: request,
+            preferredExt: preferredExt,
+            onProgress: onProgress
+        )
+    }
+
     // MARK: - Streaming Disk Download (URLSessionDownloadTask + Delegate)
 
     func downloadMedia(
@@ -155,12 +255,24 @@ final class APIClient: Sendable {
 
         var request = URLRequest(url: downloadEndpoint)
         request.httpMethod = "POST"
-        request.timeoutInterval = 120
+        request.timeoutInterval = 180
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(DownloadRequest(url: videoURL, formatId: formatId))
 
+        return try await performDownload(
+            request: request,
+            preferredExt: preferredExt,
+            onProgress: onProgress
+        )
+    }
+
+    private func performDownload(
+        request: URLRequest,
+        preferredExt: String,
+        onProgress: @Sendable @escaping (Double?) -> Void
+    ) async throws -> DownloadResult {
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 120
+        config.timeoutIntervalForRequest = 180
         config.timeoutIntervalForResource = 600
         config.waitsForConnectivity = true
 

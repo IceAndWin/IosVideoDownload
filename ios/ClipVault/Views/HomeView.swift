@@ -300,6 +300,32 @@ struct HomeView: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
+    private var downloadStatusLabel: (text: String, isWarning: Bool) {
+        switch downloadManager.downloadPhase {
+        case .preparing:
+            if !downloadManager.isServerOnline && downloadManager.isServerWakingUpHint {
+                return ("Сервер просыпается, подождите...", true)
+            }
+            return ("Подготовка потока...", false)
+        case .serverDownloading(let percent, let speedBps, let etaSeconds):
+            var parts = ["Загрузка на сервере: \(Int(min(100, max(0, percent)).rounded()))%"]
+            if let speedBps, speedBps > 0 {
+                parts.append(MediaFormatting.formatSpeed(speedBps))
+            }
+            if let etaText = MediaFormatting.formatETA(etaSeconds) {
+                parts.append(etaText)
+            }
+            return (parts.joined(separator: " · "), false)
+        case .serverMerging:
+            return ("Сборка MP4 со звуком...", false)
+        case .transferring(let progress):
+            if let progress {
+                return ("Сохранение на iPhone: \(Int(min(100, max(0, progress * 100)).rounded()))%", false)
+            }
+            return ("Подключение к потоку...", false)
+        }
+    }
+
     private var downloadProgressCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
@@ -312,25 +338,11 @@ struct HomeView: View {
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
 
-                    if let progress = downloadManager.downloadProgress {
-                        Text("Скачано \(Int((progress * 100).rounded()))%")
-                            .font(.caption.monospacedDigit())
-                            .foregroundColor(.secondary)
-                    } else if downloadManager.isServerWakingUpHint {
-                        if downloadManager.isServerOnline {
-                            Text("Сервер скачивает и собирает MP4 — скоро начнётся передача...")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        } else {
-                            Text("Сервер просыпается, подождите...")
-                                .font(.caption)
-                                .foregroundColor(.orange)
-                        }
-                    } else {
-                        Text("Подготовка потока на сервере...")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
+                    let status = downloadStatusLabel
+                    Text(status.text)
+                        .font(.caption.monospacedDigit())
+                        .foregroundColor(status.isWarning ? .orange : .secondary)
+                        .lineLimit(2)
                 }
 
                 Spacer()
@@ -347,7 +359,7 @@ struct HomeView: View {
             }
 
             if let progress = downloadManager.downloadProgress {
-                ProgressView(value: progress, total: 1.0)
+                ProgressView(value: min(1.0, max(0.0, progress)), total: 1.0)
                     .progressViewStyle(.linear)
                     .tint(Color.accentColor)
             } else {

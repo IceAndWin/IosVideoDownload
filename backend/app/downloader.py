@@ -9,20 +9,25 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
+from collections import OrderedDict
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterator
-from urllib.parse import urlsplit
+from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 import yt_dlp
 
 from app.config import Settings, get_settings, is_ffmpeg_available, is_ffprobe_available
 from app.schemas import ExtractResponse, PlatformId, VideoFormat
+from app.security import UrlValidationError, validate_safe_url
 
 ALLOWED_FORMAT_IDS = frozenset({"best_1080", "best_720", "best_480", "best", "audio_mp3"})
 
@@ -62,6 +67,17 @@ _YOUTUBE_CLIENT_PROFILES: tuple[dict[str, Any] | None, ...] = (
 _download_semaphore: asyncio.Semaphore | None = None
 _semaphore_limit: int | None = None
 
+_EXTRACT_CACHE_MAX_SIZE = 50
+_EXTRACT_CACHE_TTL_SECONDS = 300.0
+_EXTRACT_CACHE: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
+_EXTRACT_CACHE_LOCK = threading.Lock()
+
+ProgressCallback = Callable[[str, float, int | None, int | None], None]
+
+
+class DownloadCancelledError(Exception):
+    """Raised inside yt-dlp hooks when an async download job is cancelled."""
+
 
 class MediaError(Exception):
     """Domain error with standardized error_code and user-friendly Russian message."""
@@ -85,6 +101,73 @@ class DownloadedMedia:
     platform: PlatformId
     ext: str
     filesize: int
+
+
+@dataclass
+class DirectStreamMedia:
+    """Resolved progressive MP4 stream metadata for zero-temp direct proxying."""
+
+    stream_url: str
+    headers: dict[str, str]
+    filename: str
+    content_type: str
+    title: str
+    platform: PlatformId
+    ext: str
+    filesize: int | None
+
+
+def _normalize_cache_key(url: str) -> str:
+    """Normalize a URL into a canonical cache key (lowercase scheme/host, no fragment)."""
+    stripped = url.strip()
+    parts = urlsplit(stripped)
+    if not parts.scheme or not parts.netloc:
+        return stripped
+    return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path, parts.query, ""))
+
+
+def _purge_expired_cache_locked(now: float) -> None:
+    expired_keys = [
+        key
+        for key, (ts, _info) in _EXTRACT_CACHE.items()
+        if (now - ts) > _EXTRACT_CACHE_TTL_SECONDS
+    ]
+    for key in expired_keys:
+        _EXTRACT_CACHE.pop(key, None)
+
+
+def _get_cached_extract_info(url: str) -> dict[str, Any] | None:
+    """Return cached raw yt-dlp info dict if present and within TTL."""
+    key = _normalize_cache_key(url)
+    now = time.monotonic()
+    with _EXTRACT_CACHE_LOCK:
+        entry = _EXTRACT_CACHE.get(key)
+        if entry is None:
+            return None
+        ts, info = entry
+        if (now - ts) > _EXTRACT_CACHE_TTL_SECONDS:
+            _EXTRACT_CACHE.pop(key, None)
+            return None
+        _EXTRACT_CACHE.move_to_end(key)
+        return info
+
+
+def _set_cached_extract_info(url: str, info: dict[str, Any]) -> None:
+    """Store raw yt-dlp info dict in the bounded TTL cache."""
+    key = _normalize_cache_key(url)
+    now = time.monotonic()
+    with _EXTRACT_CACHE_LOCK:
+        _purge_expired_cache_locked(now)
+        _EXTRACT_CACHE[key] = (now, info)
+        _EXTRACT_CACHE.move_to_end(key)
+        while len(_EXTRACT_CACHE) > _EXTRACT_CACHE_MAX_SIZE:
+            _EXTRACT_CACHE.popitem(last=False)
+
+
+def clear_extract_cache() -> None:
+    """Clear all cached extract metadata (primarily for tests)."""
+    with _EXTRACT_CACHE_LOCK:
+        _EXTRACT_CACHE.clear()
 
 
 def get_download_semaphore(limit: int) -> asyncio.Semaphore:
@@ -404,7 +487,8 @@ def _run_ytdlp_extract(url: str, settings: Settings) -> dict[str, Any]:
 async def extract_info(url: str, settings: Settings | None = None) -> ExtractResponse:
     """Extract normalized video metadata and curated formats for the given URL."""
     cfg = settings or get_settings()
-    info = await asyncio.to_thread(_run_ytdlp_extract, url, cfg)
+    cached_info = _get_cached_extract_info(url)
+    info = cached_info if cached_info is not None else await asyncio.to_thread(_run_ytdlp_extract, url, cfg)
 
     duration = _check_duration(info, cfg)
     platform_id, platform_name = detect_platform(url, info.get("extractor_key") or info.get("extractor"))
@@ -414,6 +498,9 @@ async def extract_info(url: str, settings: Settings | None = None) -> ExtractRes
     uploader = info.get("uploader") or info.get("channel") or info.get("creator")
     thumbnail_url = info.get("thumbnail")
     formats = build_curated_formats(info, duration)
+
+    if cached_info is None:
+        _set_cached_extract_info(url, info)
 
     return ExtractResponse(
         id=video_id,
@@ -434,6 +521,208 @@ def _sanitize_filename(title: str, ext: str) -> str:
     if not cleaned:
         cleaned = "clipvault_media"
     return f"{cleaned[:100]}.{ext}"
+
+
+_SAFE_PROXY_HEADER_NAMES: dict[str, str] = {
+    "user-agent": "User-Agent",
+    "referer": "Referer",
+    "cookie": "Cookie",
+    "accept": "Accept",
+    "accept-language": "Accept-Language",
+    "origin": "Origin",
+}
+
+_DISALLOWED_IOS_VCODECS = ("vp9", "vp09", "vp8", "av01", "bytevc")
+_DISALLOWED_IOS_ACODECS = ("opus", "vorbis", "flac")
+
+
+def _extract_safe_proxy_headers(info: dict[str, Any], fmt: dict[str, Any]) -> dict[str, str]:
+    merged: dict[str, Any] = {}
+    if isinstance(info.get("http_headers"), dict):
+        merged.update(info["http_headers"])
+    if isinstance(fmt.get("http_headers"), dict):
+        merged.update(fmt["http_headers"])
+
+    headers: dict[str, str] = {}
+    for raw_key, raw_val in merged.items():
+        canonical = _SAFE_PROXY_HEADER_NAMES.get(str(raw_key).strip().lower())
+        if canonical and isinstance(raw_val, str) and raw_val.strip():
+            headers[canonical] = raw_val.strip()
+
+    if "Cookie" not in headers:
+        cookies_val = fmt.get("cookies") or info.get("cookies")
+        if isinstance(cookies_val, str) and cookies_val.strip():
+            headers["Cookie"] = cookies_val.strip()
+    return headers
+
+
+def _select_direct_mp4_format(
+    info: dict[str, Any], format_id: str, settings: Settings
+) -> dict[str, Any] | None:
+    raw_formats: list[dict[str, Any]] = info.get("formats") or []
+    if not raw_formats and info.get("url"):
+        raw_formats = [info]
+    if not raw_formats:
+        return None
+
+    has_separate_audio = any(
+        f.get("vcodec") == "none" and f.get("acodec") not in (None, "none")
+        for f in raw_formats
+    )
+    has_dash_video_only = any(
+        f.get("vcodec") != "none" and f.get("acodec") == "none"
+        for f in raw_formats
+    )
+    all_video_res = [
+        _effective_resolution(f)
+        for f in raw_formats
+        if f.get("vcodec") != "none" and (f.get("height") or f.get("width"))
+    ]
+    max_available_res = max(all_video_res) if all_video_res else 0
+
+    tier_bounds: dict[str, tuple[int, int]] = {
+        "best_1080": (900, 1080),
+        "best_720": (600, 720),
+        "best_480": (400, 480),
+    }
+
+    candidates: list[dict[str, Any]] = []
+    for fmt in raw_formats:
+        stream_url = fmt.get("url")
+        if not isinstance(stream_url, str) or not stream_url.strip():
+            continue
+
+        if (fmt.get("ext") or "").lower() != "mp4":
+            continue
+
+        protocol = fmt.get("protocol")
+        if protocol is not None:
+            if str(protocol).lower() not in {"http", "https"}:
+                continue
+        else:
+            path_lower = urlsplit(stream_url).path.lower()
+            if path_lower.endswith((".m3u8", ".mpd")):
+                continue
+
+        raw_vcodec = fmt.get("vcodec")
+        vcodec = str(raw_vcodec).lower() if raw_vcodec is not None else ""
+        if vcodec == "none":
+            continue
+        if not vcodec and not (fmt.get("height") or fmt.get("width")):
+            continue
+        if vcodec and (
+            any(bad in vcodec for bad in _DISALLOWED_IOS_VCODECS)
+            or vcodec == "av1"
+            or vcodec.startswith("av1.")
+        ):
+            continue
+
+        raw_acodec = fmt.get("acodec")
+        acodec = str(raw_acodec).lower() if raw_acodec is not None else None
+        if acodec == "none":
+            continue
+        if acodec is None:
+            if has_separate_audio:
+                continue
+            if vcodec and not ("avc1" in vcodec or "h264" in vcodec):
+                continue
+        elif any(bad in acodec for bad in _DISALLOWED_IOS_ACODECS):
+            continue
+
+        eff_res = _effective_resolution(fmt)
+        if format_id in tier_bounds:
+            min_res, max_res = tier_bounds[format_id]
+            if not (min_res <= eff_res <= max_res):
+                continue
+
+        raw_size = fmt.get("filesize") or fmt.get("filesize_approx")
+        if raw_size:
+            try:
+                if int(raw_size) > settings.max_filesize_bytes:
+                    continue
+            except (TypeError, ValueError):
+                pass
+
+        candidates.append(fmt)
+
+    if not candidates:
+        return None
+
+    def _rank(fmt: dict[str, Any]) -> tuple[int, int, float]:
+        vc = str(fmt.get("vcodec") or "").lower()
+        is_h264 = 1 if ("avc1" in vc or "h264" in vc) else 0
+        return (_effective_resolution(fmt), is_h264, float(fmt.get("tbr") or fmt.get("vbr") or 0))
+
+    chosen = max(candidates, key=_rank)
+
+    if format_id == "best":
+        prog_res = _effective_resolution(chosen)
+        allow_best = (
+            (prog_res >= max_available_res and (prog_res > 0 or not has_dash_video_only))
+            or (prog_res >= 720 and max_available_res <= 1080)
+        )
+        if not allow_best:
+            return None
+
+    return chosen
+
+
+async def resolve_direct_mp4_stream(
+    url: str,
+    format_id: str = "best",
+    settings: Settings | None = None,
+    *,
+    extract_if_missing: bool = True,
+) -> DirectStreamMedia | None:
+    """Resolve a direct progressive H.264 MP4 stream URL for zero-temp proxying."""
+    if format_id == "audio_mp3" or format_id not in ALLOWED_FORMAT_IDS:
+        return None
+
+    cfg = settings or get_settings()
+    info = _get_cached_extract_info(url)
+    if info is None:
+        if not extract_if_missing:
+            return None
+        info = await asyncio.to_thread(_run_ytdlp_extract, url, cfg)
+        _check_duration(info, cfg)
+        _set_cached_extract_info(url, info)
+    else:
+        _check_duration(info, cfg)
+
+    chosen = _select_direct_mp4_format(info, format_id, cfg)
+    if chosen is None:
+        return None
+
+    raw_stream_url = str(chosen["url"]).strip()
+    try:
+        safe_stream_url = await validate_safe_url(raw_stream_url)
+    except UrlValidationError:
+        return None
+
+    raw_size = chosen.get("filesize") or chosen.get("filesize_approx")
+    filesize: int | None = None
+    if raw_size:
+        try:
+            filesize = int(raw_size)
+        except (TypeError, ValueError):
+            filesize = None
+    if filesize is not None and filesize > cfg.max_filesize_bytes:
+        return None
+
+    title = str(info.get("title") or "ClipVault Video").strip()
+    platform_id, _ = detect_platform(url, info.get("extractor_key") or info.get("extractor"))
+    ext = "mp4"
+
+    return DirectStreamMedia(
+        stream_url=safe_stream_url,
+        headers=_extract_safe_proxy_headers(info, chosen),
+        filename=_sanitize_filename(title, ext),
+        content_type="video/mp4",
+        title=title,
+        platform=platform_id,
+        ext=ext,
+        filesize=filesize,
+    )
 
 
 def _probe_codecs(file_path: Path) -> tuple[str | None, str | None]:
@@ -473,6 +762,38 @@ def _probe_codecs(file_path: Path) -> tuple[str | None, str | None]:
     return vcodec, acodec
 
 
+def _mp4_has_faststart(file_path: Path) -> bool:
+    """Return True if top-level MP4 `moov` box appears before `mdat` within 32 boxes."""
+    try:
+        with open(file_path, "rb") as handle:
+            for _ in range(32):
+                header = handle.read(8)
+                if len(header) < 8:
+                    return False
+                size, box_type = struct.unpack(">I4s", header)
+                if box_type == b"moov":
+                    return True
+                if box_type == b"mdat":
+                    return False
+                if size == 0:
+                    return False
+                if size == 1:
+                    ext_header = handle.read(8)
+                    if len(ext_header) < 8:
+                        return False
+                    (largesize,) = struct.unpack(">Q", ext_header)
+                    if largesize < 16:
+                        return False
+                    handle.seek(largesize - 16, os.SEEK_CUR)
+                elif size >= 8:
+                    handle.seek(size - 8, os.SEEK_CUR)
+                else:
+                    return False
+    except (OSError, struct.error, ValueError):
+        return False
+    return False
+
+
 def _ensure_ios_compatible_mp4(file_path: Path, temp_dir: Path) -> Path:
     """Guarantee H.264 + AAC MP4 with +faststart moov atom when ffmpeg is available."""
     if not is_ffmpeg_available():
@@ -482,6 +803,9 @@ def _ensure_ios_compatible_mp4(file_path: Path, temp_dir: Path) -> Path:
     is_mp4 = file_path.suffix.lower() == ".mp4"
     video_ok = vcodec == "h264"
     audio_ok = acodec in (None, "aac")
+
+    if is_mp4 and video_ok and audio_ok and _mp4_has_faststart(file_path):
+        return file_path
 
     target_path = temp_dir / f"{file_path.stem}_ios.mp4"
 
@@ -562,14 +886,32 @@ def _find_downloaded_file(temp_dir: Path) -> Path:
     return max(candidates, key=lambda p: p.stat().st_size)
 
 
+def _parse_progress_percent(data: dict[str, Any]) -> float:
+    total = data.get("total_bytes") or data.get("total_bytes_estimate")
+    downloaded = data.get("downloaded_bytes") or 0
+    if total and total > 0:
+        pct = (float(downloaded) / float(total)) * 100.0
+        return round(max(0.0, min(99.0, pct)), 1)
+
+    raw_pct = str(data.get("_percent_str") or "")
+    cleaned = re.sub(r"\x1b\[[0-9;]*m", "", raw_pct).replace("%", "").strip()
+    try:
+        return round(max(0.0, min(99.0, float(cleaned))), 1)
+    except ValueError:
+        return 0.0
+
+
 def _build_download_opts(
     temp_dir: Path,
     format_id: str,
     settings: Settings,
     cookie_file: str | None,
     profile: dict[str, Any] | None,
+    progress_callback: ProgressCallback | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
     ffmpeg_ok = is_ffmpeg_available()
+
     def _duration_match_filter(info_dict: dict[str, Any], *, incomplete: bool = False) -> str | None:
         _check_duration(info_dict, settings)
         return None
@@ -589,6 +931,34 @@ def _build_download_opts(
         opts["cookiefile"] = cookie_file
     if profile is not None:
         opts["extractor_args"] = profile
+
+    if progress_callback is not None or cancel_event is not None:
+        def _progress_hook(data: dict[str, Any]) -> None:
+            if cancel_event is not None and cancel_event.is_set():
+                raise DownloadCancelledError("Download cancelled.")
+            if progress_callback is None:
+                return
+            status = data.get("status")
+            if status == "downloading":
+                pct = _parse_progress_percent(data)
+                raw_speed = data.get("speed")
+                speed_bps = int(raw_speed) if raw_speed is not None else None
+                raw_eta = data.get("eta")
+                eta_seconds = max(0, int(round(raw_eta))) if raw_eta is not None else None
+                progress_callback("downloading", pct, speed_bps, eta_seconds)
+            elif status == "finished":
+                progress_callback("merging", 99.0, None, 0)
+
+        def _postprocessor_hook(data: dict[str, Any]) -> None:
+            if cancel_event is not None and cancel_event.is_set():
+                raise DownloadCancelledError("Download cancelled.")
+            if progress_callback is None:
+                return
+            if data.get("status") in ("started", "processing"):
+                progress_callback("merging", 99.0, None, None)
+
+        opts["progress_hooks"] = [_progress_hook]
+        opts["postprocessor_hooks"] = [_postprocessor_hook]
 
     if format_id == "audio_mp3":
         if ffmpeg_ok:
@@ -639,6 +1009,8 @@ def _run_ytdlp_download(
     format_id: str,
     temp_dir: Path,
     settings: Settings,
+    progress_callback: ProgressCallback | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> DownloadedMedia:
     platform_id, _ = detect_platform(url)
     profiles = _YOUTUBE_CLIENT_PROFILES if platform_id == "youtube" else (None,)
@@ -648,7 +1020,17 @@ def _run_ytdlp_download(
 
     with _cookies_file_context(settings.ytdlp_cookies_b64) as cookie_file:
         for profile in profiles:
-            opts = _build_download_opts(temp_dir, format_id, settings, cookie_file, profile)
+            if cancel_event is not None and cancel_event.is_set():
+                raise DownloadCancelledError("Download cancelled.")
+            opts = _build_download_opts(
+                temp_dir,
+                format_id,
+                settings,
+                cookie_file,
+                profile,
+                progress_callback=progress_callback,
+                cancel_event=cancel_event,
+            )
             try:
                 with yt_dlp.YoutubeDL(opts) as ydl:
                     extracted_info = ydl.extract_info(url, download=True)
@@ -659,7 +1041,7 @@ def _run_ytdlp_download(
                             status_code=502,
                         )
                 break
-            except MediaError:
+            except (MediaError, DownloadCancelledError):
                 raise
             except Exception as exc:
                 last_exc = exc
@@ -670,12 +1052,20 @@ def _run_ytdlp_download(
             assert last_exc is not None
             raise _map_ytdlp_error(last_exc, is_download=True) from last_exc
 
+    if cancel_event is not None and cancel_event.is_set():
+        raise DownloadCancelledError("Download cancelled.")
+
     info = _normalize_info_dict(extracted_info or {})
     _check_duration(info, settings)
     final_path = _find_downloaded_file(temp_dir)
 
     if format_id != "audio_mp3":
+        if progress_callback is not None and is_ffmpeg_available():
+            progress_callback("merging", 99.0, None, None)
         final_path = _ensure_ios_compatible_mp4(final_path, temp_dir)
+
+    if cancel_event is not None and cancel_event.is_set():
+        raise DownloadCancelledError("Download cancelled.")
 
     filesize = final_path.stat().st_size
     if filesize > settings.max_filesize_bytes:
@@ -712,6 +1102,8 @@ async def download_media(
     url: str,
     format_id: str = "best",
     settings: Settings | None = None,
+    progress_callback: ProgressCallback | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> DownloadedMedia:
     """Download media into an isolated temp directory under concurrency guard."""
     if format_id not in ALLOWED_FORMAT_IDS:
@@ -738,8 +1130,16 @@ async def download_media(
     temp_dir.mkdir(parents=True, exist_ok=True)
 
     try:
-        return await asyncio.to_thread(_run_ytdlp_download, url, format_id, temp_dir, cfg)
-    except Exception:
+        return await asyncio.to_thread(
+            _run_ytdlp_download,
+            url,
+            format_id,
+            temp_dir,
+            cfg,
+            progress_callback,
+            cancel_event,
+        )
+    except BaseException:
         shutil.rmtree(temp_dir, ignore_errors=True)
         raise
     finally:

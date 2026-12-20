@@ -6,7 +6,9 @@ import asyncio
 import base64
 import os
 import socket
+import struct
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -23,6 +25,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app import downloader, security  # noqa: E402
 from app.config import Settings  # noqa: E402
+from app.jobs import job_manager  # noqa: E402
 from app.main import app  # noqa: E402
 
 
@@ -103,6 +106,8 @@ def reset_dummy_ydl() -> None:
     _DummyYDL.side_effects = []
     _DummyYDL.download_content = b"FAKE_MP4_STREAM_PAYLOAD" * 10000
     _DummyYDL.download_ext = "mp4"
+    downloader.clear_extract_cache()
+    job_manager.clear_all()
 
 
 def test_root_and_health() -> None:
@@ -506,4 +511,427 @@ def test_download_single_extract_call_and_too_long_match_filter(
         assert res_long.json()["error_code"] == "TOO_LONG"
         assert len(_DummyYDL.calls) == 1
         assert list(tmp_path.iterdir()) == []
+
+
+def _make_mp4_box(box_type: bytes, payload: bytes) -> bytes:
+    return struct.pack(">I4s", 8 + len(payload), box_type) + payload
+
+
+def test_extract_cache_ttl_and_max_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    _mock_public_dns(monkeypatch)
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", _DummyYDL)
+
+    with TestClient(app) as client:
+        res1 = client.post("/api/v1/extract", json={"url": "https://www.tiktok.com/@u/video/111"})
+        res2 = client.post("/api/v1/extract", json={"url": "https://www.tiktok.com/@u/video/111"})
+
+    assert res1.status_code == 200
+    assert res2.status_code == 200
+    assert len(_DummyYDL.calls) == 1
+
+    # Verify bounded LRU eviction (max 50 entries)
+    for i in range(55):
+        downloader._set_cached_extract_info(f"https://example.com/v/{i}", {"id": str(i)})
+    assert len(downloader._EXTRACT_CACHE) == 50
+    assert downloader._get_cached_extract_info("https://example.com/v/0") is None
+    assert downloader._get_cached_extract_info("https://example.com/v/54") == {"id": "54"}
+
+
+def test_mp4_has_faststart_skips_redundant_ffmpeg_pass(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    faststart_mp4 = tmp_path / "faststart.mp4"
+    faststart_mp4.write_bytes(
+        _make_mp4_box(b"ftyp", b"isom\x00\x00\x02\x00isommp41")
+        + _make_mp4_box(b"moov", b"\x00" * 16)
+        + _make_mp4_box(b"mdat", b"\x00" * 32)
+    )
+    non_faststart_mp4 = tmp_path / "non_faststart.mp4"
+    non_faststart_mp4.write_bytes(
+        _make_mp4_box(b"ftyp", b"isom\x00\x00\x02\x00isommp41")
+        + _make_mp4_box(b"mdat", b"\x00" * 32)
+        + _make_mp4_box(b"moov", b"\x00" * 16)
+    )
+
+    assert downloader._mp4_has_faststart(faststart_mp4) is True
+    assert downloader._mp4_has_faststart(non_faststart_mp4) is False
+
+    captured_cmds: list[list[str]] = []
+
+    def fake_run(cmd: list[str], *args: Any, **kwargs: Any) -> Any:
+        captured_cmds.append(cmd)
+        Path(cmd[-1]).write_bytes(b"remuxed_faststart")
+        return None
+
+    monkeypatch.setattr(downloader, "is_ffmpeg_available", lambda: True)
+    monkeypatch.setattr(downloader, "_probe_codecs", lambda _p: ("h264", "aac"))
+    monkeypatch.setattr(downloader.subprocess, "run", fake_run)
+
+    # Faststart MP4 should be returned directly without invoking ffmpeg
+    out_fast = downloader._ensure_ios_compatible_mp4(faststart_mp4, tmp_path)
+    assert out_fast == faststart_mp4
+    assert captured_cmds == []
+
+    # Non-faststart MP4 should run ffmpeg -c copy -movflags +faststart
+    out_slow = downloader._ensure_ios_compatible_mp4(non_faststart_mp4, tmp_path)
+    assert out_slow != non_faststart_mp4
+    assert len(captured_cmds) == 1
+    assert "-movflags" in captured_cmds[0]
+    assert "+faststart" in captured_cmds[0]
+
+
+def test_direct_proxy_stream_tiktok_and_upstream_fallback(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _mock_public_dns(monkeypatch)
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", _DummyYDL)
+    monkeypatch.setattr(downloader, "is_ffmpeg_available", lambda: False)
+    monkeypatch.setenv("TMP_BASE_DIR", str(tmp_path))
+
+    tiktok_info = {
+        "id": "tt777",
+        "title": "TikTok Direct Clip",
+        "uploader": "ttuser",
+        "webpage_url": "https://www.tiktok.com/@ttuser/video/777",
+        "duration": 20,
+        "extractor_key": "TikTok",
+        "http_headers": {"User-Agent": "ClipVaultTest/1.0", "Referer": "https://www.tiktok.com/"},
+        "formats": [
+            {
+                "format_id": "h264_1080",
+                "url": "https://cdn.tiktok.example.com/clip_1080.mp4",
+                "ext": "mp4",
+                "protocol": "https",
+                "vcodec": "h264",
+                "acodec": None,
+                "width": 1080,
+                "height": 1920,
+                "filesize": 128 * 1024,
+            }
+        ],
+    }
+    _DummyYDL.side_effects = [tiktok_info]
+
+    upstream_payload = b"DIRECT_TIKTOK_MP4_STREAM_" * 4096
+    captured_upstream_headers: list[dict[str, str]] = []
+    upstream_status = 200
+
+    class _FakeUpstreamStreamResponse:
+        def __init__(self, status_code: int, body: bytes) -> None:
+            self.status_code = status_code
+            self._body = body
+            self.headers = httpx.Headers({"content-length": str(len(body))})
+
+        async def aiter_bytes(self, chunk_size: int = 65536):
+            for idx in range(0, len(self._body), chunk_size):
+                yield self._body[idx : idx + chunk_size]
+
+        async def aclose(self) -> None:
+            return None
+
+    async def fake_send(
+        self: httpx.AsyncClient, request: httpx.Request, *, stream: bool = False, **kwargs: Any
+    ) -> Any:
+        captured_upstream_headers.append(dict(request.headers))
+        return _FakeUpstreamStreamResponse(upstream_status, upstream_payload)
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", fake_send)
+
+    with TestClient(app) as client:
+        # 1. Extract populates _EXTRACT_CACHE
+        res_extract = client.post(
+            "/api/v1/extract",
+            json={"url": "https://www.tiktok.com/@ttuser/video/777"},
+        )
+        assert res_extract.status_code == 200
+        assert len(_DummyYDL.calls) == 1
+
+        # 2. POST /api/v1/jobs returns instant mode="direct" using cache (0 extra yt-dlp calls)
+        res_job = client.post(
+            "/api/v1/jobs",
+            json={"url": "https://www.tiktok.com/@ttuser/video/777", "format_id": "best_1080"},
+        )
+        assert res_job.status_code == 200
+        assert res_job.json() == {
+            "job_id": "direct",
+            "mode": "direct",
+            "status": "ready",
+            "stage": "ready",
+            "percent": 100.0,
+            "speed_bps": None,
+            "eta_seconds": None,
+            "detail": None,
+            "error_code": None,
+        }
+        assert len(_DummyYDL.calls) == 1
+
+        # 3. POST /api/v1/download streams directly via proxy with X-Stream-Mode: direct-proxy
+        res_dl = client.post(
+            "/api/v1/download",
+            json={"url": "https://www.tiktok.com/@ttuser/video/777", "format_id": "best"},
+        )
+        assert res_dl.status_code == 200
+        assert res_dl.headers["x-stream-mode"] == "direct-proxy"
+        assert res_dl.headers["x-media-ext"] == "mp4"
+        assert res_dl.headers["x-video-platform"] == "tiktok"
+        assert res_dl.headers["content-length"] == str(len(upstream_payload))
+        assert res_dl.content == upstream_payload
+        assert captured_upstream_headers[0]["user-agent"] == "ClipVaultTest/1.0"
+        assert captured_upstream_headers[0]["referer"] == "https://www.tiktok.com/"
+        assert len(_DummyYDL.calls) == 1
+        assert list(tmp_path.iterdir()) == []
+
+        # 4. Upstream 403 transparently falls back to yt-dlp download_media
+        upstream_status = 403
+        _DummyYDL.side_effects = [tiktok_info]
+        res_fallback = client.post(
+            "/api/v1/download",
+            json={"url": "https://www.tiktok.com/@ttuser/video/777", "format_id": "best"},
+        )
+        assert res_fallback.status_code == 200
+        assert res_fallback.headers.get("x-stream-mode") is None
+        assert res_fallback.content == _DummyYDL.download_content
+        assert len(_DummyYDL.calls) == 2
+        assert list(tmp_path.iterdir()) == []
+
+
+def test_direct_proxy_rejects_ssrf_and_av1_and_youtube_dash_downgrade(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _mock_public_dns(monkeypatch)
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", _DummyYDL)
+
+    # YouTube 1080p DASH + 360p progressive must NOT downgrade to 360p for best_1080, best_720, or best
+    yt_dash_info = {
+        "id": "yt_dash_1080",
+        "title": "YouTube 1080p Video",
+        "duration": 95,
+        "extractor_key": "Youtube",
+        "formats": [
+            {
+                "format_id": "18",
+                "url": "https://rr1.googlevideo.com/360p.mp4",
+                "ext": "mp4",
+                "protocol": "https",
+                "vcodec": "avc1.42001E",
+                "acodec": "mp4a.40.2",
+                "width": 640,
+                "height": 360,
+            },
+            {
+                "format_id": "137",
+                "url": "https://rr1.googlevideo.com/1080p.mp4",
+                "ext": "mp4",
+                "protocol": "https",
+                "vcodec": "avc1.640028",
+                "acodec": "none",
+                "width": 1920,
+                "height": 1080,
+            },
+            {
+                "format_id": "140",
+                "url": "https://rr1.googlevideo.com/audio.m4a",
+                "ext": "m4a",
+                "protocol": "https",
+                "vcodec": "none",
+                "acodec": "mp4a.40.2",
+                "abr": 128,
+            },
+        ],
+    }
+    _DummyYDL.side_effects = [yt_dash_info]
+    with TestClient(app) as client:
+        res_extract = client.post(
+            "/api/v1/extract",
+            json={"url": "https://www.youtube.com/watch?v=yt_dash_1080"},
+        )
+        assert res_extract.status_code == 200
+
+        for fmt_id in ("best_1080", "best_720", "best"):
+            res_job = client.post(
+                "/api/v1/jobs",
+                json={"url": "https://www.youtube.com/watch?v=yt_dash_1080", "format_id": fmt_id},
+            )
+            assert res_job.status_code == 200
+            body = res_job.json()
+            assert body["mode"] == "server_job"
+            client.delete(f"/api/v1/jobs/{body['job_id']}")
+
+    # Direct resolver unit checks for AV1 rejection and SSRF stream_url rejection
+    downloader.clear_extract_cache()
+    downloader._set_cached_extract_info(
+        "https://example.com/av1",
+        {
+            "id": "av1_vid",
+            "title": "AV1 Clip",
+            "formats": [
+                {
+                    "url": "https://cdn.example.com/av1.mp4",
+                    "ext": "mp4",
+                    "protocol": "https",
+                    "vcodec": "av01.0.05M.08",
+                    "acodec": "mp4a.40.2",
+                    "width": 1920,
+                    "height": 1080,
+                }
+            ],
+        },
+    )
+    assert asyncio.run(downloader.resolve_direct_mp4_stream("https://example.com/av1", "best_1080")) is None
+
+    downloader._set_cached_extract_info(
+        "https://example.com/ssrf_stream",
+        {
+            "id": "ssrf_vid",
+            "title": "Bad Stream",
+            "formats": [
+                {
+                    "url": "http://127.0.0.1/internal.mp4",
+                    "ext": "mp4",
+                    "protocol": "https",
+                    "vcodec": "avc1",
+                    "acodec": "mp4a",
+                    "width": 1280,
+                    "height": 720,
+                }
+            ],
+        },
+    )
+    assert (
+        asyncio.run(downloader.resolve_direct_mp4_stream("https://example.com/ssrf_stream", "best_720"))
+        is None
+    )
+
+
+def test_jobs_lifecycle_progress_stream_and_cancel(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _mock_public_dns(monkeypatch)
+    monkeypatch.setattr(downloader, "is_ffmpeg_available", lambda: False)
+    monkeypatch.setenv("TMP_BASE_DIR", str(tmp_path))
+
+    gate_event = threading.Event()
+    observed_hooks_fired = threading.Event()
+    job_payload = b"SERVER_JOB_MP4_BYTES_" * 5000
+
+    class _ProgressDummyYDL:
+        def __init__(self, opts: dict[str, Any]) -> None:
+            self.opts = opts
+
+        def __enter__(self) -> _ProgressDummyYDL:
+            return self
+
+        def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
+            return False
+
+        def extract_info(self, url: str, download: bool = False) -> dict[str, Any]:
+            info = {
+                "id": "dash_job_1",
+                "title": "YouTube DASH Job",
+                "duration": 60,
+                "extractor_key": "Youtube",
+                "formats": [
+                    {"vcodec": "avc1", "acodec": "none", "width": 1920, "height": 1080},
+                    {"vcodec": "none", "acodec": "mp4a", "abr": 128},
+                ],
+            }
+            if not download:
+                return info
+
+            for hook in self.opts.get("progress_hooks") or []:
+                hook(
+                    {
+                        "status": "downloading",
+                        "downloaded_bytes": 500_000,
+                        "total_bytes": 1_000_000,
+                        "speed": 250_000,
+                        "eta": 2,
+                    }
+                )
+            observed_hooks_fired.set()
+            # Block briefly until test inspects in-progress state or cancels
+            gate_event.wait(timeout=3.0)
+
+            for hook in self.opts.get("progress_hooks") or []:
+                hook({"status": "finished"})
+            for pphook in self.opts.get("postprocessor_hooks") or []:
+                pphook({"status": "started"})
+
+            outtmpl = self.opts["outtmpl"]
+            out_path = Path(outtmpl.replace("%(id)s", "dash_job_1").replace("%(ext)s", "mp4"))
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_bytes(job_payload)
+            return info
+
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", _ProgressDummyYDL)
+
+    with TestClient(app) as client:
+        # 1. Start server_job
+        res_create = client.post(
+            "/api/v1/jobs",
+            json={"url": "https://www.youtube.com/watch?v=dash_job_1", "format_id": "best_1080"},
+        )
+        assert res_create.status_code == 200
+        created = res_create.json()
+        assert created["mode"] == "server_job"
+        assert created["status"] == "downloading"
+        job_id = created["job_id"]
+
+        assert observed_hooks_fired.wait(timeout=2.0)
+
+        # 2. Poll progress while downloading
+        res_poll = client.get(f"/api/v1/jobs/{job_id}")
+        assert res_poll.status_code == 200
+        polled = res_poll.json()
+        assert polled["status"] == "downloading"
+        assert polled["percent"] == 50.0
+        assert polled["speed_bps"] == 250_000
+        assert polled["eta_seconds"] == 2
+
+        # 3. Downloading /file before ready returns 409 JOB_NOT_READY
+        res_early_file = client.get(f"/api/v1/jobs/{job_id}/file")
+        assert res_early_file.status_code == 409
+        assert res_early_file.json()["error_code"] == "JOB_NOT_READY"
+
+        # 4. Release download gate and wait until ready
+        gate_event.set()
+        for _ in range(50):
+            status_body = client.get(f"/api/v1/jobs/{job_id}").json()
+            if status_body["status"] == "ready":
+                break
+            time.sleep(0.02)
+        assert status_body["status"] == "ready"
+        assert status_body["stage"] == "ready"
+        assert status_body["percent"] == 100.0
+
+        # 5. Stream file and verify cleanup
+        res_file = client.get(f"/api/v1/jobs/{job_id}/file")
+        assert res_file.status_code == 200
+        assert res_file.headers["x-stream-mode"] == "server-job"
+        assert res_file.headers["content-length"] == str(len(job_payload))
+        assert res_file.content == job_payload
+        assert list(tmp_path.iterdir()) == []
+        assert client.get(f"/api/v1/jobs/{job_id}").status_code == 404
+
+        # 6. Test DELETE cancel while downloading
+        gate_event.clear()
+        observed_hooks_fired.clear()
+        res_cancel_create = client.post(
+            "/api/v1/jobs",
+            json={"url": "https://www.youtube.com/watch?v=dash_job_1", "format_id": "best_1080"},
+        )
+        assert res_cancel_create.status_code == 200
+        cancel_job_id = res_cancel_create.json()["job_id"]
+        assert observed_hooks_fired.wait(timeout=2.0)
+
+        res_delete = client.delete(f"/api/v1/jobs/{cancel_job_id}")
+        assert res_delete.status_code == 200
+        assert res_delete.json() == {"status": "cancelled"}
+        gate_event.set()
+        time.sleep(0.05)
+
+        assert client.get(f"/api/v1/jobs/{cancel_job_id}").status_code == 404
+        assert client.delete(f"/api/v1/jobs/{cancel_job_id}").status_code == 404
+        assert list(tmp_path.iterdir()) == []
+
 
