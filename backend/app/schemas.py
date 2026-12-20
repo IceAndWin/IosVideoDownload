@@ -31,6 +31,8 @@ ErrorCode = Literal[
     "SERVER_BUSY",
     "JOB_NOT_FOUND",
     "JOB_NOT_READY",
+    "RATE_LIMITED",
+    "UNAUTHORIZED",
 ]
 
 JobMode = Literal["direct", "server_job"]

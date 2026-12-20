@@ -63,7 +63,16 @@ final class LibraryStore: ObservableObject {
     }
 
     func fileExists(for item: DownloadedItem) -> Bool {
-        fileManager.fileExists(atPath: fileURL(for: item).path)
+        isValidDownloadedFile(at: fileURL(for: item))
+    }
+
+    private func isValidDownloadedFile(at url: URL) -> Bool {
+        guard fileManager.fileExists(atPath: url.path),
+              let attrs = try? fileManager.attributesOfItem(atPath: url.path),
+              let size = attrs[.size] as? NSNumber else {
+            return false
+        }
+        return size.int64Value > 0
     }
 
     func downloadedItem(forRecent recent: RecentLinkItem) -> DownloadedItem? {
@@ -230,19 +239,38 @@ final class LibraryStore: ObservableObject {
             decoder.dateDecodingStrategy = .iso8601
             let store = try decoder.decode(ClipVaultMetadataStore.self, from: data)
 
-            // Keep only items whose local files still exist on disk
-            self.downloadedItems = store.downloadedItems.filter { item in
-                fileManager.fileExists(atPath: fileURL(for: item).path)
+            // Keep only items whose local files still exist on disk and are non-empty (> 0 bytes)
+            var prunedDownloads: [DownloadedItem] = []
+            var didPrune = false
+
+            for item in store.downloadedItems {
+                let itemURL = fileURL(for: item)
+                if isValidDownloadedFile(at: itemURL) {
+                    prunedDownloads.append(item)
+                } else {
+                    didPrune = true
+                    if fileManager.fileExists(atPath: itemURL.path) {
+                        // Clean up corrupted 0-byte file on disk
+                        try? fileManager.removeItem(at: itemURL)
+                    }
+                }
             }
-            let validIds = Set(self.downloadedItems.map(\.id))
+
+            self.downloadedItems = prunedDownloads
+            let validIds = Set(prunedDownloads.map(\.id))
             self.recentItems = store.recentItems.map { recent in
                 var copy = recent
                 if let dlId = copy.downloadedItemId, !validIds.contains(dlId) {
                     copy.downloadedItemId = nil
+                    didPrune = true
                 }
                 return copy
             }
             recalculateStorage()
+
+            if didPrune {
+                saveMetadata()
+            }
         } catch {
             self.downloadedItems = []
             self.recentItems = []

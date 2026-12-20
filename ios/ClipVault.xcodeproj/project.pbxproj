@@ -20,6 +20,7 @@
 		A100000B0000000000000001 /* ShareSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000B0000000000000001 /* ShareSheet.swift */; };
 		A100000C0000000000000001 /* MediaBadges.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000C0000000000000001 /* MediaBadges.swift */; };
 		A100000D0000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B100000D0000000000000001 /* Assets.xcassets */; };
+		A100000E0000000000000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B100000F0000000000000001 /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -38,6 +39,7 @@
 		B100000C0000000000000001 /* MediaBadges.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaBadges.swift; sourceTree = "<group>"; };
 		B100000D0000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B100000E0000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B100000F0000000000000001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -68,6 +70,7 @@
 				D10000040000000000000001 /* Views */,
 				B100000D0000000000000001 /* Assets.xcassets */,
 				B100000E0000000000000001 /* Info.plist */,
+				B100000F0000000000000001 /* PrivacyInfo.xcprivacy */,
 			);
 			path = ClipVault;
 			sourceTree = "<group>";
@@ -180,6 +183,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A100000D0000000000000001 /* Assets.xcassets in Resources */,
+				A100000E0000000000000001 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

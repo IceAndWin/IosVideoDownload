@@ -25,8 +25,9 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app import downloader, security  # noqa: E402
 from app.config import Settings  # noqa: E402
-from app.jobs import job_manager  # noqa: E402
-from app.main import app  # noqa: E402
+from app.jobs import MAX_STORED_JOBS, JobManager, job_manager  # noqa: E402
+from app.main import app, create_app  # noqa: E402
+from app.rate_limit import SlidingWindowRateLimiter, rate_limiter  # noqa: E402
 
 
 def _mock_public_dns(monkeypatch: pytest.MonkeyPatch, ip: str = "93.184.216.34") -> None:
@@ -108,6 +109,7 @@ def reset_dummy_ydl() -> None:
     _DummyYDL.download_ext = "mp4"
     downloader.clear_extract_cache()
     job_manager.clear_all()
+    rate_limiter.clear()
 
 
 def test_root_and_health() -> None:
@@ -935,3 +937,381 @@ def test_jobs_lifecycle_progress_stream_and_cancel(
         assert list(tmp_path.iterdir()) == []
 
 
+
+
+def test_rate_limiting_extract_and_per_ip_isolation(monkeypatch: pytest.MonkeyPatch) -> None:
+    _mock_public_dns(monkeypatch)
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", _DummyYDL)
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "true")
+    monkeypatch.setenv("RATE_LIMIT_EXTRACT_PER_MIN", "2")
+
+    with TestClient(app) as client:
+        headers_ip_a = {"X-Forwarded-For": "198.51.100.10, 10.0.0.1"}
+        headers_ip_b = {"X-Forwarded-For": "203.0.113.20"}
+
+        for _ in range(2):
+            res = client.post(
+                "/api/v1/extract",
+                json={"url": "https://www.tiktok.com/@u/video/1"},
+                headers=headers_ip_a,
+            )
+            assert res.status_code == 200
+
+        blocked = client.post(
+            "/api/v1/extract",
+            json={"url": "https://www.tiktok.com/@u/video/1"},
+            headers=headers_ip_a,
+        )
+        assert blocked.status_code == 429
+        assert int(blocked.headers["retry-after"]) >= 1
+        assert blocked.json() == {
+            "detail": "Слишком много запросов. Подождите немного и повторите попытку.",
+            "error_code": "RATE_LIMITED",
+        }
+
+        # Different client IP in X-Forwarded-For must not be affected
+        other_ip_res = client.post(
+            "/api/v1/extract",
+            json={"url": "https://www.tiktok.com/@u/video/1"},
+            headers=headers_ip_b,
+        )
+        assert other_ip_res.status_code == 200
+
+
+def test_rate_limiting_download_jobs_and_disabled_toggle(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _mock_public_dns(monkeypatch)
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", _DummyYDL)
+    monkeypatch.setattr(downloader, "is_ffmpeg_available", lambda: False)
+    monkeypatch.setenv("TMP_BASE_DIR", str(tmp_path))
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "true")
+    monkeypatch.setenv("RATE_LIMIT_DOWNLOAD_PER_MIN", "2")
+
+    with TestClient(app) as client:
+        ip_headers = {"X-Forwarded-For": "198.51.100.44"}
+
+        res_dl = client.post(
+            "/api/v1/download",
+            json={"url": "https://vimeo.com/111", "format_id": "best"},
+            headers=ip_headers,
+        )
+        assert res_dl.status_code == 200
+
+        res_job = client.post(
+            "/api/v1/jobs",
+            json={"url": "https://vimeo.com/222", "format_id": "best"},
+            headers=ip_headers,
+        )
+        assert res_job.status_code == 200
+        created_job_id = res_job.json()["job_id"]
+
+        # 3rd download/job initiation within window is rate-limited
+        res_limited = client.get(
+            "/api/v1/download",
+            params={"url": "https://vimeo.com/333", "format_id": "best"},
+            headers=ip_headers,
+        )
+        assert res_limited.status_code == 429
+        assert res_limited.json()["error_code"] == "RATE_LIMITED"
+        assert int(res_limited.headers["retry-after"]) >= 1
+
+        # Job status polling must NOT be throttled by download initiation limit
+        for _ in range(5):
+            poll = client.get(f"/api/v1/jobs/{created_job_id}", headers=ip_headers)
+            assert poll.status_code in (200, 404)
+
+        client.delete(f"/api/v1/jobs/{created_job_id}", headers=ip_headers)
+
+        # Disabling rate limit allows immediate request
+        monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
+        res_unblocked = client.get(
+            "/api/v1/download",
+            params={"url": "https://vimeo.com/333", "format_id": "best"},
+            headers=ip_headers,
+        )
+        assert res_unblocked.status_code == 200
+        assert list(tmp_path.iterdir()) == []
+
+
+def test_sliding_window_limiter_bounded_memory_and_expiry() -> None:
+    limiter = SlidingWindowRateLimiter(
+        window_seconds=60.0,
+        max_tracked_ips=5,
+        prune_interval_seconds=10.0,
+    )
+
+    for idx in range(10):
+        allowed, retry_after = limiter.check(f"extract:10.0.0.{idx}", limit=5, now=100.0)
+        assert allowed is True
+        assert retry_after == 0
+
+    assert limiter.tracked_count == 5
+
+    # After window expires, periodic pruning clears old entries cleanly
+    allowed, _ = limiter.check("extract:10.0.0.99", limit=5, now=161.0)
+    assert allowed is True
+    assert limiter.tracked_count == 1
+
+
+def test_api_key_guard_optional_and_enforced(monkeypatch: pytest.MonkeyPatch) -> None:
+    with TestClient(app) as client:
+        # Unset APP_API_KEY -> open access
+        monkeypatch.delenv("APP_API_KEY", raising=False)
+        assert client.get("/api/v1/platforms").status_code == 200
+
+        # Set APP_API_KEY -> / and /health stay public, /api/v1/* requires X-API-Key
+        monkeypatch.setenv("APP_API_KEY", "clipvault-secret-token")
+        assert client.get("/").status_code == 200
+        assert client.get("/health").status_code == 200
+
+        missing_res = client.get("/api/v1/platforms")
+        assert missing_res.status_code == 401
+        assert missing_res.json()["error_code"] == "UNAUTHORIZED"
+
+        wrong_res = client.post(
+            "/api/v1/extract",
+            json={"url": "https://vimeo.com/1"},
+            headers={"X-API-Key": "wrong-token"},
+        )
+        assert wrong_res.status_code == 401
+        assert wrong_res.json()["error_code"] == "UNAUTHORIZED"
+
+        ok_res = client.get(
+            "/api/v1/platforms",
+            headers={"X-API-Key": "clipvault-secret-token"},
+        )
+        assert ok_res.status_code == 200
+
+
+def test_security_headers_docs_disable_and_cors_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with TestClient(app) as client:
+        res_ok = client.get("/health")
+        assert res_ok.status_code == 200
+        assert res_ok.headers["x-content-type-options"] == "nosniff"
+        assert res_ok.headers["x-frame-options"] == "DENY"
+        assert res_ok.headers["referrer-policy"] == "no-referrer"
+        assert len(res_ok.headers["x-request-id"]) == 12
+
+        monkeypatch.setenv("APP_API_KEY", "secret-123")
+        res_unauth = client.get("/api/v1/platforms")
+        assert res_unauth.status_code == 401
+        assert res_unauth.headers["x-content-type-options"] == "nosniff"
+        assert res_unauth.headers["x-frame-options"] == "DENY"
+        assert res_unauth.headers["referrer-policy"] == "no-referrer"
+        assert len(res_unauth.headers["x-request-id"]) == 12
+
+    hardened_app = create_app(
+        Settings(
+            enable_docs=False,
+            cors_allowed_origins=("https://app.clipvault.io",),
+        )
+    )
+    with TestClient(hardened_app) as hardened_client:
+        assert hardened_client.get("/docs").status_code == 404
+        assert hardened_client.get("/redoc").status_code == 404
+        assert hardened_client.get("/openapi.json").status_code == 404
+
+        allowed_preflight = hardened_client.options(
+            "/api/v1/extract",
+            headers={
+                "Origin": "https://app.clipvault.io",
+                "Access-Control-Request-Method": "POST",
+            },
+        )
+        assert (
+            allowed_preflight.headers.get("access-control-allow-origin")
+            == "https://app.clipvault.io"
+        )
+
+        disallowed_preflight = hardened_client.options(
+            "/api/v1/extract",
+            headers={
+                "Origin": "https://evil.example.com",
+                "Access-Control-Request-Method": "POST",
+            },
+        )
+        assert disallowed_preflight.headers.get("access-control-allow-origin") is None
+
+
+def test_client_disconnect_mid_stream_cleans_up_temp_dir_and_upstream(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _mock_public_dns(monkeypatch)
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", _DummyYDL)
+    monkeypatch.setattr(downloader, "is_ffmpeg_available", lambda: False)
+    monkeypatch.setenv("TMP_BASE_DIR", str(tmp_path))
+
+    # 1. File StreamingResponse aborted mid-stream via OSError in ASGI send
+    from app.main import _build_streaming_response
+
+    temp_job_dir = tmp_path / "disconnect_file_job"
+    temp_job_dir.mkdir()
+    media_file = temp_job_dir / "video.mp4"
+    media_file.write_bytes(b"A" * (64 * 1024 * 3))
+    media = downloader.DownloadedMedia(
+        file_path=media_file,
+        temp_dir=temp_job_dir,
+        filename="video.mp4",
+        title="Disconnect Test",
+        platform="vimeo",
+        ext="mp4",
+        content_type="video/mp4",
+        filesize=media_file.stat().st_size,
+    )
+
+    resp = _build_streaming_response(media, 64 * 1024)
+
+    async def run_aborted_file_stream() -> None:
+        body_chunks = 0
+
+        async def fake_send(message: dict[str, Any]) -> None:
+            nonlocal body_chunks
+            if message["type"] == "http.response.body":
+                body_chunks += 1
+                if body_chunks == 1:
+                    raise OSError("Client disconnected mid-stream")
+
+        with pytest.raises(OSError):
+            await resp.stream_response(fake_send)
+
+    asyncio.run(run_aborted_file_stream())
+    assert not temp_job_dir.exists()
+
+    # 2. Direct-proxy StreamingResponse aborted mid-stream closes upstream_resp & client
+    downloader.clear_extract_cache()
+    downloader._set_cached_extract_info(
+        "https://www.tiktok.com/@tt/video/999",
+        {
+            "id": "tt999",
+            "title": "TT Disconnect",
+            "extractor_key": "TikTok",
+            "formats": [
+                {
+                    "format_id": "h264",
+                    "url": "https://cdn.tiktok.example.com/999.mp4",
+                    "ext": "mp4",
+                    "protocol": "https",
+                    "vcodec": "h264",
+                    "acodec": None,
+                    "width": 1080,
+                    "height": 1920,
+                }
+            ],
+        },
+    )
+
+    resp_closed = False
+    client_closed = False
+
+    class _AbortUpstreamResp:
+        status_code = 200
+        headers = httpx.Headers({"content-length": "196608"})
+
+        async def aiter_bytes(self, chunk_size: int = 65536):
+            for _ in range(3):
+                yield b"X" * chunk_size
+
+        async def aclose(self) -> None:
+            nonlocal resp_closed
+            resp_closed = True
+
+    async def fake_send_req(
+        self: httpx.AsyncClient, request: httpx.Request, *, stream: bool = False, **kwargs: Any
+    ) -> Any:
+        return _AbortUpstreamResp()
+
+    async def fake_client_aclose(self: httpx.AsyncClient) -> None:
+        nonlocal client_closed
+        client_closed = True
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", fake_send_req)
+    monkeypatch.setattr(httpx.AsyncClient, "aclose", fake_client_aclose)
+
+    from app.main import _handle_download
+
+    async def run_aborted_proxy_stream() -> None:
+        proxy_resp = await _handle_download("https://www.tiktok.com/@tt/video/999", "best")
+        body_chunks = 0
+
+        async def fake_send(message: dict[str, Any]) -> None:
+            nonlocal body_chunks
+            if message["type"] == "http.response.body":
+                body_chunks += 1
+                if body_chunks == 1:
+                    raise asyncio.CancelledError()
+
+        with pytest.raises(asyncio.CancelledError):
+            await proxy_resp.stream_response(fake_send)
+
+    asyncio.run(run_aborted_proxy_stream())
+    assert resp_closed is True
+    assert client_closed is True
+
+
+def test_job_manager_max_capacity_and_expired_cleanup(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    assert MAX_STORED_JOBS == 50
+    manager = JobManager(max_stored_jobs=3)
+
+    async def slow_download(
+        url: str,
+        format_id: str = "best",
+        settings: Settings | None = None,
+        progress_callback: Any = None,
+        cancel_event: threading.Event | None = None,
+    ) -> downloader.DownloadedMedia:
+        temp_dir = (settings.tmp_base_dir if settings else tmp_path) / f"job_{url.rsplit('/', 1)[-1]}"
+        temp_dir.mkdir(parents=True, exist_ok=True)
+        file_path = temp_dir / "clip.mp4"
+        file_path.write_bytes(b"DATA")
+        await asyncio.sleep(0.01)
+        return downloader.DownloadedMedia(
+            file_path=file_path,
+            temp_dir=temp_dir,
+            filename="clip.mp4",
+            title="Job Clip",
+            platform="youtube",
+            ext="mp4",
+            content_type="video/mp4",
+            filesize=4,
+        )
+
+    monkeypatch.setattr("app.jobs.download_media", slow_download)
+
+    async def run_capacity_test() -> None:
+        cfg = Settings(tmp_base_dir=tmp_path)
+        j1 = manager.create_job("https://youtube.com/watch?v=1", "best", cfg)
+        j2 = manager.create_job("https://youtube.com/watch?v=2", "best", cfg)
+        j3 = manager.create_job("https://youtube.com/watch?v=3", "best", cfg)
+        await asyncio.gather(j1.task, j2.task, j3.task)
+
+        assert manager.job_count == 3
+        # Mark j1 as actively streaming so eviction targets j2 (oldest non-streaming ready job)
+        state, _ = manager.acquire_file_for_streaming(j1.job_id)
+        assert state == "ok"
+        j2_dir = j2.media.temp_dir
+        assert j2_dir.exists()
+
+        j4 = manager.create_job("https://youtube.com/watch?v=4", "best", cfg)
+        await j4.task
+        assert manager.job_count == 3
+        assert manager.get_status(j1.job_id) is not None
+        assert manager.get_status(j2.job_id) is None
+        assert not j2_dir.exists()
+
+        # Verify TTL cleanup removes non-streaming expired jobs & preserves streaming job
+        j3.updated_at = time.time() - 2000
+        j4.updated_at = time.time() - 2000
+        removed = manager.cleanup_expired_jobs(ttl_seconds=900)
+        assert removed == 2
+        assert manager.job_count == 1
+        assert manager.get_status(j1.job_id) is not None
+
+        manager.finalize_streamed_job(j1.job_id, j1.media.temp_dir)
+        assert manager.job_count == 0
+
+    asyncio.run(run_capacity_test())

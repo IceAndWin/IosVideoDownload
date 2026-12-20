@@ -111,7 +111,7 @@ final class DownloadManager: ObservableObject {
         defer { wakeupTimer.cancel() }
 
         do {
-            let health = try await apiClient.checkHealth(baseURL: baseURL)
+            let health = try await apiClient.checkHealth(baseURL: baseURL, apiKey: currentAPIKey)
             serverHealth = .online(health)
         } catch {
             serverHealth = .offline(error.localizedDescription)
@@ -159,7 +159,11 @@ final class DownloadManager: ObservableObject {
             }
 
             do {
-                let response = try await self.apiClient.extractVideo(url: cleanURL, baseURL: baseURL)
+                let response = try await self.apiClient.extractVideo(
+                    url: cleanURL,
+                    baseURL: baseURL,
+                    apiKey: self.currentAPIKey
+                )
                 guard !Task.isCancelled, self.activeOperationID == opID else { return }
                 self.extractResult = response
                 self.selectedFormat = Self.pickPreferredFormat(from: response.formats)
@@ -269,7 +273,8 @@ final class DownloadManager: ObservableObject {
             createdJob = try await apiClient.createDownloadJob(
                 url: extract.url,
                 formatId: format.id,
-                baseURL: baseURL
+                baseURL: baseURL,
+                apiKey: currentAPIKey
             )
         } catch ClipVaultError.notFound {
             // Backward compatibility with servers that do not expose /api/v1/jobs
@@ -319,7 +324,8 @@ final class DownloadManager: ObservableObject {
             url: extract.url,
             formatId: format.id,
             preferredExt: format.ext,
-            baseURL: baseURL
+            baseURL: baseURL,
+            apiKey: currentAPIKey
         ) { [weak self] progress in
             Task { @MainActor in
                 guard let self, self.activeOperationID == opID else { return }
@@ -377,7 +383,8 @@ final class DownloadManager: ObservableObject {
 
             currentJob = try await apiClient.getDownloadJob(
                 jobId: initialJob.jobId,
-                baseURL: baseURL
+                baseURL: baseURL,
+                apiKey: currentAPIKey
             )
         }
 
@@ -391,7 +398,8 @@ final class DownloadManager: ObservableObject {
         let result = try await apiClient.downloadJobFile(
             jobId: initialJob.jobId,
             preferredExt: preferredExt,
-            baseURL: baseURL
+            baseURL: baseURL,
+            apiKey: currentAPIKey
         ) { [weak self] progress in
             Task { @MainActor in
                 guard let self, self.activeOperationID == opID else { return }
@@ -465,6 +473,10 @@ final class DownloadManager: ObservableObject {
 
     // MARK: - Helpers
 
+    private var currentAPIKey: String {
+        UserDefaults.standard.string(forKey: "backendAPIKey") ?? APIClient.defaultAPIKey
+    }
+
     private func cancelActiveServerJobIfNeeded() {
         guard let jobId = activeServerJobId, let baseURL = activeJobBaseURL else {
             activeServerJobId = nil
@@ -474,8 +486,9 @@ final class DownloadManager: ObservableObject {
         activeServerJobId = nil
         activeJobBaseURL = nil
         let client = apiClient
+        let key = currentAPIKey
         Task.detached {
-            await client.cancelDownloadJob(jobId: jobId, baseURL: baseURL)
+            await client.cancelDownloadJob(jobId: jobId, baseURL: baseURL, apiKey: key)
         }
     }
 

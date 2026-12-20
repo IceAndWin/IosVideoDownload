@@ -4,21 +4,26 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
+import hmac
 import re
 import shutil
-from collections.abc import AsyncIterator, Iterator
+import uuid
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from urllib.parse import quote
 
+import anyio
 import httpx
 import yt_dlp
-from fastapi import FastAPI, Query, Request
+from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
+from starlette.types import Send
 
-from app.config import get_settings, is_ffmpeg_available
+from app.config import Settings, get_settings, is_ffmpeg_available
 from app.downloader import (
     ALLOWED_FORMAT_IDS,
     DownloadedMedia,
@@ -29,6 +34,11 @@ from app.downloader import (
     resolve_direct_mp4_stream,
 )
 from app.jobs import job_manager
+from app.rate_limit import (
+    RateLimitExceededError,
+    enforce_download_rate_limit,
+    enforce_extract_rate_limit,
+)
 from app.schemas import (
     DownloadRequest,
     ErrorResponse,
@@ -86,104 +96,38 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             await cleanup_task
 
 
-app = FastAPI(
-    title="ClipVault API",
-    version="1.0.0",
-    description="Video extraction and iOS-compatible MP4/MP3 streaming API",
-    lifespan=lifespan,
-)
+class _SafeStreamingResponse(StreamingResponse):
+    """StreamingResponse that guarantees iterator closure on client disconnect."""
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
-    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-    allow_headers=["*"],
-    expose_headers=[
-        "Content-Length",
-        "Content-Disposition",
-        "X-Video-Title",
-        "X-Video-Platform",
-        "X-Media-Ext",
-        "X-Stream-Mode",
-    ],
-)
+    async def stream_response(self, send: Send) -> None:
+        try:
+            await super().stream_response(send)
+        finally:
+            aclose = getattr(self.body_iterator, "aclose", None)
+            if callable(aclose):
+                with anyio.CancelScope(shield=True):
+                    await aclose()
 
 
-@app.exception_handler(UrlValidationError)
-async def url_validation_exception_handler(
-    _request: Request, exc: UrlValidationError
-) -> JSONResponse:
-    return JSONResponse(
-        status_code=400,
-        content=ErrorResponse(detail=exc.detail, error_code=exc.error_code).model_dump(),
-    )
-
-
-@app.exception_handler(MediaError)
-async def media_exception_handler(_request: Request, exc: MediaError) -> JSONResponse:
-    return JSONResponse(
-        status_code=exc.status_code,
-        content=ErrorResponse(detail=exc.detail, error_code=exc.error_code).model_dump(),
-    )
-
-
-@app.exception_handler(RequestValidationError)
-async def validation_exception_handler(
-    _request: Request, _exc: RequestValidationError
-) -> JSONResponse:
-    return JSONResponse(
-        status_code=400,
-        content=ErrorResponse(
-            detail="Некорректные параметры запроса. Проверьте переданную ссылку.",
-            error_code="INVALID_URL",
-        ).model_dump(),
-    )
-
-
-@app.get("/", response_model=RootResponse)
-async def root() -> RootResponse:
-    return RootResponse(
-        service="clipvault-api",
-        docs="/docs",
-        health="/health",
-    )
-
-
-@app.get("/health", response_model=HealthResponse)
-async def health() -> HealthResponse:
-    settings = get_settings()
-    return HealthResponse(
-        status="ok",
-        service=settings.service_name,
-        version=settings.version,
-        yt_dlp_version=getattr(yt_dlp.version, "__version__", "unknown"),
-        ffmpeg_available=is_ffmpeg_available(),
-    )
-
-
-@app.get("/api/v1/platforms", response_model=PlatformsResponse)
-async def platforms() -> PlatformsResponse:
-    return PlatformsResponse(
-        featured=FEATURED_PLATFORMS,
-        total_supported_note="1000+ сайтов через yt-dlp",
-    )
-
-
-@app.post("/api/v1/extract", response_model=ExtractResponse)
-async def extract_video(payload: ExtractRequest) -> ExtractResponse:
-    safe_url = await validate_safe_url(payload.url)
-    safe_url = await resolve_safe_redirects(safe_url)
-    return await extract_info(safe_url)
-
-
-def _iter_file_chunks(file_path: Path, chunk_size: int) -> Iterator[bytes]:
-    with open(file_path, "rb") as handle:
+async def _stream_file_chunks(
+    file_path: Path,
+    chunk_size: int,
+    cleanup_fn: Callable[[], None] | None = None,
+) -> AsyncIterator[bytes]:
+    """Stream file in bounded chunks and guarantee handle + temp cleanup on exit."""
+    handle = await asyncio.to_thread(open, file_path, "rb")
+    try:
         while True:
-            chunk = handle.read(chunk_size)
+            chunk = await asyncio.to_thread(handle.read, chunk_size)
             if not chunk:
                 break
             yield chunk
+    finally:
+        try:
+            handle.close()
+        finally:
+            if cleanup_fn is not None:
+                cleanup_fn()
 
 
 def _build_media_headers(
@@ -220,7 +164,7 @@ def _build_streaming_response(
     media: DownloadedMedia,
     chunk_size: int,
     *,
-    background_task: BackgroundTask | None = None,
+    cleanup_fn: Callable[[], None] | None = None,
     stream_mode: str | None = None,
 ) -> StreamingResponse:
     headers = _build_media_headers(
@@ -231,12 +175,18 @@ def _build_streaming_response(
         content_length=media.filesize,
         stream_mode=stream_mode,
     )
-
-    return StreamingResponse(
-        _iter_file_chunks(media.file_path, chunk_size),
+    effective_cleanup = cleanup_fn or functools.partial(
+        shutil.rmtree, media.temp_dir, True
+    )
+    return _SafeStreamingResponse(
+        _stream_file_chunks(
+            media.file_path,
+            chunk_size,
+            cleanup_fn=effective_cleanup,
+        ),
         media_type=media.content_type,
         headers=headers,
-        background=background_task or BackgroundTask(shutil.rmtree, media.temp_dir, True),
+        background=BackgroundTask(effective_cleanup),
     )
 
 
@@ -269,7 +219,9 @@ async def _handle_download(raw_url: str, format_id: str) -> StreamingResponse:
 
         if upstream_resp is not None and upstream_resp.status_code in (200, 206):
             upstream_cl = upstream_resp.headers.get("content-length")
-            content_length = upstream_cl if upstream_cl and upstream_cl.isdigit() else None
+            content_length = (
+                upstream_cl if upstream_cl and upstream_cl.isdigit() else None
+            )
             headers = _build_media_headers(
                 filename=direct.filename,
                 title=direct.title,
@@ -287,10 +239,13 @@ async def _handle_download(raw_url: str, format_id: str) -> StreamingResponse:
                         if chunk:
                             yield chunk
                 finally:
-                    await upstream_resp.aclose()
-                    await client.aclose()
+                    with anyio.CancelScope(shield=True):
+                        try:
+                            await upstream_resp.aclose()
+                        finally:
+                            await client.aclose()
 
-            return StreamingResponse(
+            return _SafeStreamingResponse(
                 _iter_upstream_chunks(),
                 media_type=direct.content_type,
                 headers=headers,
@@ -304,105 +259,267 @@ async def _handle_download(raw_url: str, format_id: str) -> StreamingResponse:
     return _build_streaming_response(media, settings.stream_chunk_size)
 
 
-@app.post("/api/v1/download")
-async def download_post(payload: DownloadRequest) -> StreamingResponse:
-    return await _handle_download(payload.url, payload.format_id)
+def create_app(initial_settings: Settings | None = None) -> FastAPI:
+    """Create and configure the ClipVault FastAPI application."""
+    startup_settings = initial_settings or get_settings()
 
+    fastapi_app = FastAPI(
+        title="ClipVault API",
+        version=startup_settings.version,
+        description="Video extraction and iOS-compatible MP4/MP3 streaming API",
+        docs_url="/docs" if startup_settings.enable_docs else None,
+        redoc_url="/redoc" if startup_settings.enable_docs else None,
+        openapi_url="/openapi.json" if startup_settings.enable_docs else None,
+        lifespan=lifespan,
+    )
 
-@app.get("/api/v1/download")
-async def download_get(
-    url: str = Query(..., min_length=1, max_length=4096),
-    format_id: str = Query(default="best", min_length=1, max_length=64),
-) -> StreamingResponse:
-    return await _handle_download(url, format_id)
+    @fastapi_app.middleware("http")
+    async def security_and_auth_middleware(
+        request: Request, call_next: Callable[[Request], asyncio.Future[Response]]
+    ) -> Response:
+        request_id = uuid.uuid4().hex[:12]
+        runtime_settings = get_settings()
+        expected_key = runtime_settings.app_api_key
 
+        is_protected_api = (
+            request.url.path == "/api/v1"
+            or request.url.path.startswith("/api/v1/")
+        )
+        if expected_key and is_protected_api and request.method != "OPTIONS":
+            provided_key = request.headers.get("x-api-key") or ""
+            if not hmac.compare_digest(
+                provided_key.encode("utf-8"),
+                expected_key.encode("utf-8"),
+            ):
+                response: Response = JSONResponse(
+                    status_code=401,
+                    content=ErrorResponse(
+                        detail="Требуется действительный API-ключ.",
+                        error_code="UNAUTHORIZED",
+                    ).model_dump(),
+                )
+            else:
+                response = await call_next(request)
+        else:
+            response = await call_next(request)
 
-@app.post("/api/v1/jobs", response_model=JobStatusResponse)
-async def create_download_job(payload: DownloadRequest) -> JobStatusResponse:
-    if payload.format_id not in ALLOWED_FORMAT_IDS:
-        raise MediaError(
-            "DOWNLOAD_FAILED",
-            f"Неподдерживаемый формат '{payload.format_id}'.",
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Request-ID"] = request_id
+        return response
+
+    # Registered after http middleware so CORSMiddleware runs outermost for preflight & errors
+    fastapi_app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(startup_settings.cors_allowed_origins),
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["*"],
+        expose_headers=[
+            "Content-Length",
+            "Content-Disposition",
+            "X-Video-Title",
+            "X-Video-Platform",
+            "X-Media-Ext",
+            "X-Stream-Mode",
+            "X-Request-ID",
+            "Retry-After",
+        ],
+    )
+
+    @fastapi_app.exception_handler(UrlValidationError)
+    async def url_validation_exception_handler(
+        _request: Request, exc: UrlValidationError
+    ) -> JSONResponse:
+        return JSONResponse(
             status_code=400,
+            content=ErrorResponse(
+                detail=exc.detail, error_code=exc.error_code
+            ).model_dump(),
         )
 
-    settings = get_settings()
-    safe_url = await validate_safe_url(payload.url)
-    safe_url = await resolve_safe_redirects(safe_url)
+    @fastapi_app.exception_handler(MediaError)
+    async def media_exception_handler(
+        _request: Request, exc: MediaError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=ErrorResponse(
+                detail=exc.detail, error_code=exc.error_code
+            ).model_dump(),
+        )
 
-    direct = await resolve_direct_mp4_stream(
-        safe_url,
-        format_id=payload.format_id,
-        settings=settings,
-        extract_if_missing=True,
+    @fastapi_app.exception_handler(RateLimitExceededError)
+    async def rate_limit_exception_handler(
+        _request: Request, exc: RateLimitExceededError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=429,
+            headers={"Retry-After": str(exc.retry_after)},
+            content=ErrorResponse(
+                detail=exc.detail,
+                error_code=exc.error_code,
+            ).model_dump(),
+        )
+
+    @fastapi_app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(
+        _request: Request, _exc: RequestValidationError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=400,
+            content=ErrorResponse(
+                detail="Некорректные параметры запроса. Проверьте переданную ссылку.",
+                error_code="INVALID_URL",
+            ).model_dump(),
+        )
+
+    @fastapi_app.get("/", response_model=RootResponse)
+    async def root() -> RootResponse:
+        return RootResponse(
+            service="clipvault-api",
+            docs="/docs" if startup_settings.enable_docs else "",
+            health="/health",
+        )
+
+    @fastapi_app.get("/health", response_model=HealthResponse)
+    async def health() -> HealthResponse:
+        settings = get_settings()
+        return HealthResponse(
+            status="ok",
+            service=settings.service_name,
+            version=settings.version,
+            yt_dlp_version=getattr(yt_dlp.version, "__version__", "unknown"),
+            ffmpeg_available=is_ffmpeg_available(),
+        )
+
+    @fastapi_app.get("/api/v1/platforms", response_model=PlatformsResponse)
+    async def platforms() -> PlatformsResponse:
+        return PlatformsResponse(
+            featured=FEATURED_PLATFORMS,
+            total_supported_note="1000+ сайтов через yt-dlp",
+        )
+
+    @fastapi_app.post(
+        "/api/v1/extract",
+        response_model=ExtractResponse,
+        dependencies=[Depends(enforce_extract_rate_limit)],
     )
-    if direct is not None:
-        return JobStatusResponse(
-            job_id="direct",
-            mode="direct",
-            status="ready",
-            stage="ready",
-            percent=100.0,
-        )
+    async def extract_video(payload: ExtractRequest) -> ExtractResponse:
+        safe_url = await validate_safe_url(payload.url)
+        safe_url = await resolve_safe_redirects(safe_url)
+        return await extract_info(safe_url)
 
-    record = job_manager.create_job(safe_url, payload.format_id, settings)
-    return record.to_response()
-
-
-@app.get("/api/v1/jobs/{job_id}", response_model=JobStatusResponse)
-async def get_download_job(job_id: str) -> JobStatusResponse | JSONResponse:
-    status = job_manager.get_status(job_id)
-    if status is None:
-        return JSONResponse(
-            status_code=404,
-            content=ErrorResponse(
-                detail="Задача загрузки не найдена.",
-                error_code="JOB_NOT_FOUND",
-            ).model_dump(),
-        )
-    return status
-
-
-@app.get("/api/v1/jobs/{job_id}/file", response_model=None)
-async def download_job_file(job_id: str) -> StreamingResponse | JSONResponse:
-    state, media = job_manager.acquire_file_for_streaming(job_id)
-    if state == "not_ready":
-        return JSONResponse(
-            status_code=409,
-            content=ErrorResponse(
-                detail="Файл ещё обрабатывается на сервере.",
-                error_code="JOB_NOT_READY",
-            ).model_dump(),
-        )
-    if state == "not_found" or media is None:
-        return JSONResponse(
-            status_code=404,
-            content=ErrorResponse(
-                detail="Задача загрузки или файл не найдены.",
-                error_code="JOB_NOT_FOUND",
-            ).model_dump(),
-        )
-
-    settings = get_settings()
-    return _build_streaming_response(
-        media,
-        settings.stream_chunk_size,
-        background_task=BackgroundTask(
-            job_manager.finalize_streamed_job, job_id, media.temp_dir
-        ),
-        stream_mode="server-job",
+    @fastapi_app.post(
+        "/api/v1/download",
+        dependencies=[Depends(enforce_download_rate_limit)],
     )
+    async def download_post(payload: DownloadRequest) -> StreamingResponse:
+        return await _handle_download(payload.url, payload.format_id)
 
+    @fastapi_app.get(
+        "/api/v1/download",
+        dependencies=[Depends(enforce_download_rate_limit)],
+    )
+    async def download_get(
+        url: str = Query(..., min_length=1, max_length=4096),
+        format_id: str = Query(default="best", min_length=1, max_length=64),
+    ) -> StreamingResponse:
+        return await _handle_download(url, format_id)
 
-@app.delete("/api/v1/jobs/{job_id}", response_model=JobCancelResponse)
-async def cancel_download_job(job_id: str) -> JobCancelResponse | JSONResponse:
-    cancelled = job_manager.cancel_job(job_id)
-    if not cancelled:
-        return JSONResponse(
-            status_code=404,
-            content=ErrorResponse(
-                detail="Задача загрузки не найдена.",
-                error_code="JOB_NOT_FOUND",
-            ).model_dump(),
+    @fastapi_app.post(
+        "/api/v1/jobs",
+        response_model=JobStatusResponse,
+        dependencies=[Depends(enforce_download_rate_limit)],
+    )
+    async def create_download_job(payload: DownloadRequest) -> JobStatusResponse:
+        if payload.format_id not in ALLOWED_FORMAT_IDS:
+            raise MediaError(
+                "DOWNLOAD_FAILED",
+                f"Неподдерживаемый формат '{payload.format_id}'.",
+                status_code=400,
+            )
+
+        settings = get_settings()
+        safe_url = await validate_safe_url(payload.url)
+        safe_url = await resolve_safe_redirects(safe_url)
+
+        direct = await resolve_direct_mp4_stream(
+            safe_url,
+            format_id=payload.format_id,
+            settings=settings,
+            extract_if_missing=True,
         )
-    return JobCancelResponse(status="cancelled")
+        if direct is not None:
+            return JobStatusResponse(
+                job_id="direct",
+                mode="direct",
+                status="ready",
+                stage="ready",
+                percent=100.0,
+            )
+
+        record = job_manager.create_job(safe_url, payload.format_id, settings)
+        return record.to_response()
+
+    @fastapi_app.get("/api/v1/jobs/{job_id}", response_model=JobStatusResponse)
+    async def get_download_job(job_id: str) -> JobStatusResponse | JSONResponse:
+        status = job_manager.get_status(job_id)
+        if status is None:
+            return JSONResponse(
+                status_code=404,
+                content=ErrorResponse(
+                    detail="Задача загрузки не найдена.",
+                    error_code="JOB_NOT_FOUND",
+                ).model_dump(),
+            )
+        return status
+
+    @fastapi_app.get("/api/v1/jobs/{job_id}/file", response_model=None)
+    async def download_job_file(job_id: str) -> StreamingResponse | JSONResponse:
+        state, media = job_manager.acquire_file_for_streaming(job_id)
+        if state == "not_ready":
+            return JSONResponse(
+                status_code=409,
+                content=ErrorResponse(
+                    detail="Файл ещё обрабатывается на сервере.",
+                    error_code="JOB_NOT_READY",
+                ).model_dump(),
+            )
+        if state == "not_found" or media is None:
+            return JSONResponse(
+                status_code=404,
+                content=ErrorResponse(
+                    detail="Задача загрузки или файл не найдены.",
+                    error_code="JOB_NOT_FOUND",
+                ).model_dump(),
+            )
+
+        settings = get_settings()
+        return _build_streaming_response(
+            media,
+            settings.stream_chunk_size,
+            cleanup_fn=functools.partial(
+                job_manager.finalize_streamed_job, job_id, media.temp_dir
+            ),
+            stream_mode="server-job",
+        )
+
+    @fastapi_app.delete("/api/v1/jobs/{job_id}", response_model=JobCancelResponse)
+    async def cancel_download_job(job_id: str) -> JobCancelResponse | JSONResponse:
+        cancelled = job_manager.cancel_job(job_id)
+        if not cancelled:
+            return JSONResponse(
+                status_code=404,
+                content=ErrorResponse(
+                    detail="Задача загрузки не найдена.",
+                    error_code="JOB_NOT_FOUND",
+                ).model_dump(),
+            )
+        return JobCancelResponse(status="cancelled")
+
+    return fastapi_app
+
+
+app = create_app()

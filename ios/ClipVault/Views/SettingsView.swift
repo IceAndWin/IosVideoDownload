@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @AppStorage("appTheme") private var appThemeRaw: String = AppTheme.system.rawValue
     @AppStorage("backendBaseURL") private var backendBaseURL: String = APIClient.defaultBaseURL
+    @AppStorage("backendAPIKey") private var backendAPIKey: String = APIClient.defaultAPIKey
 
     @EnvironmentObject private var libraryStore: LibraryStore
     @EnvironmentObject private var downloadManager: DownloadManager
@@ -10,6 +11,7 @@ struct SettingsView: View {
 
     @State private var isClearHistoryConfirmPresented = false
     @State private var isDeleteAllDownloadsConfirmPresented = false
+    @State private var isServerAdvancedExpanded = false
     @State private var feedbackMessage: String?
     @State private var isFeedbackAlertPresented = false
 
@@ -170,23 +172,37 @@ struct SettingsView: View {
                         }
                     }
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Адрес бэкенда (URL)")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        TextField("https://clipvault-api-aq3o.onrender.com", text: $backendBaseURL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled(true)
-                            .keyboardType(.URL)
-                            .font(.subheadline)
-                    }
-                    .padding(.vertical, 2)
+                    DisclosureGroup("Дополнительные настройки сервера", isExpanded: $isServerAdvancedExpanded) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Адрес бэкенда (URL)")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            TextField("https://clipvault-api-aq3o.onrender.com", text: $backendBaseURL)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled(true)
+                                .keyboardType(.URL)
+                                .font(.subheadline)
+                        }
+                        .padding(.vertical, 4)
 
-                    if backendBaseURL != APIClient.defaultBaseURL {
-                        Button("Сбросить по умолчанию") {
-                            backendBaseURL = APIClient.defaultBaseURL
-                            Task {
-                                await downloadManager.checkServerHealth(baseURL: backendBaseURL)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("API-ключ сервера (опционально)")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            SecureField("Оставьте пустым, если не требуется", text: $backendAPIKey)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled(true)
+                                .font(.subheadline)
+                        }
+                        .padding(.vertical, 4)
+
+                        if backendBaseURL != APIClient.defaultBaseURL || !backendAPIKey.isEmpty {
+                            Button("Сбросить по умолчанию") {
+                                backendBaseURL = APIClient.defaultBaseURL
+                                backendAPIKey = APIClient.defaultAPIKey
+                                Task {
+                                    await downloadManager.checkServerHealth(baseURL: backendBaseURL)
+                                }
                             }
                         }
                     }
@@ -277,6 +293,12 @@ struct PrivacyPolicyView: View {
                     icon: "trash.circle.fill",
                     title: "Управление и удаление данных",
                     description: "Вы можете в любой момент удалить отдельные файлы в разделе «Загрузки» или полностью очистить историю, кэш и все локальные загрузки в разделе «Настройки → Конфиденциальность и данные»."
+                )
+
+                policyBlock(
+                    icon: "doc.text.fill",
+                    title: "Условия использования и авторские права",
+                    description: "ClipVault предназначен для сохранения общедоступного контента и собственных медиафайлов пользователя для личного офлайн-просмотра. Вы обязуетесь соблюдать правила соответствующих платформ и законодательство об авторском праве."
                 )
 
                 Divider()

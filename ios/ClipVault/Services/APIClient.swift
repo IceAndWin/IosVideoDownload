@@ -10,6 +10,13 @@ struct DownloadResult: Sendable {
 
 final class APIClient: Sendable {
     static let defaultBaseURL = "https://clipvault-api-aq3o.onrender.com"
+    static let defaultAPIKey = ""
+
+    let apiKey: String
+
+    init(apiKey: String = APIClient.defaultAPIKey) {
+        self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     // MARK: - URL Extraction & Platform Detection
 
@@ -90,20 +97,21 @@ final class APIClient: Sendable {
 
     // MARK: - Health Check
 
-    func checkHealth(baseURL: String) async throws -> HealthResponse {
+    func checkHealth(baseURL: String, apiKey overrideKey: String? = nil) async throws -> HealthResponse {
         let base = try Self.normalizedBaseURL(baseURL)
         let endpoint = base.appendingPathComponent("health")
 
         var request = URLRequest(url: endpoint)
         request.httpMethod = "GET"
         request.timeoutInterval = 45
+        applyAuthHeader(to: &request, overrideKey: overrideKey)
 
         let (data, response) = try await performDataRequest(request)
         guard let http = response as? HTTPURLResponse else {
             throw ClipVaultError.invalidResponse
         }
         guard (200...299).contains(http.statusCode) else {
-            throw parseServerError(data: data, statusCode: http.statusCode)
+            throw Self.makeServerError(from: data, statusCode: http.statusCode)
         }
 
         do {
@@ -115,7 +123,11 @@ final class APIClient: Sendable {
 
     // MARK: - Video Metadata Extraction
 
-    func extractVideo(url videoURL: String, baseURL: String) async throws -> ExtractResponse {
+    func extractVideo(
+        url videoURL: String,
+        baseURL: String,
+        apiKey overrideKey: String? = nil
+    ) async throws -> ExtractResponse {
         let base = try Self.normalizedBaseURL(baseURL)
         let endpoint = base.appendingPathComponent("api/v1/extract")
 
@@ -124,6 +136,7 @@ final class APIClient: Sendable {
         request.timeoutInterval = 90
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        applyAuthHeader(to: &request, overrideKey: overrideKey)
         request.httpBody = try JSONEncoder().encode(ExtractRequest(url: videoURL))
 
         let (data, response) = try await performDataRequest(request)
@@ -131,7 +144,7 @@ final class APIClient: Sendable {
             throw ClipVaultError.invalidResponse
         }
         guard (200...299).contains(http.statusCode) else {
-            throw parseServerError(data: data, statusCode: http.statusCode)
+            throw Self.makeServerError(from: data, statusCode: http.statusCode)
         }
 
         do {
@@ -146,7 +159,8 @@ final class APIClient: Sendable {
     func createDownloadJob(
         url videoURL: String,
         formatId: String,
-        baseURL: String
+        baseURL: String,
+        apiKey overrideKey: String? = nil
     ) async throws -> JobStatusResponse {
         let base = try Self.normalizedBaseURL(baseURL)
         let endpoint = base.appendingPathComponent("api/v1/jobs")
@@ -156,6 +170,7 @@ final class APIClient: Sendable {
         request.timeoutInterval = 60
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        applyAuthHeader(to: &request, overrideKey: overrideKey)
         request.httpBody = try JSONEncoder().encode(DownloadRequest(url: videoURL, formatId: formatId))
 
         let (data, response) = try await performDataRequest(request)
@@ -166,7 +181,7 @@ final class APIClient: Sendable {
             throw ClipVaultError.notFound
         }
         guard (200...299).contains(http.statusCode) else {
-            throw parseServerError(data: data, statusCode: http.statusCode)
+            throw Self.makeServerError(from: data, statusCode: http.statusCode)
         }
 
         do {
@@ -176,7 +191,11 @@ final class APIClient: Sendable {
         }
     }
 
-    func getDownloadJob(jobId: String, baseURL: String) async throws -> JobStatusResponse {
+    func getDownloadJob(
+        jobId: String,
+        baseURL: String,
+        apiKey overrideKey: String? = nil
+    ) async throws -> JobStatusResponse {
         let base = try Self.normalizedBaseURL(baseURL)
         let endpoint = base
             .appendingPathComponent("api/v1/jobs")
@@ -186,6 +205,7 @@ final class APIClient: Sendable {
         request.httpMethod = "GET"
         request.timeoutInterval = 30
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        applyAuthHeader(to: &request, overrideKey: overrideKey)
 
         let (data, response) = try await performDataRequest(request)
         guard let http = response as? HTTPURLResponse else {
@@ -195,7 +215,7 @@ final class APIClient: Sendable {
             throw ClipVaultError.notFound
         }
         guard (200...299).contains(http.statusCode) else {
-            throw parseServerError(data: data, statusCode: http.statusCode)
+            throw Self.makeServerError(from: data, statusCode: http.statusCode)
         }
 
         do {
@@ -205,7 +225,7 @@ final class APIClient: Sendable {
         }
     }
 
-    func cancelDownloadJob(jobId: String, baseURL: String) async {
+    func cancelDownloadJob(jobId: String, baseURL: String, apiKey overrideKey: String? = nil) async {
         guard let base = try? Self.normalizedBaseURL(baseURL) else { return }
         let endpoint = base
             .appendingPathComponent("api/v1/jobs")
@@ -214,6 +234,7 @@ final class APIClient: Sendable {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "DELETE"
         request.timeoutInterval = 10
+        applyAuthHeader(to: &request, overrideKey: overrideKey)
 
         _ = try? await URLSession.shared.data(for: request)
     }
@@ -222,6 +243,7 @@ final class APIClient: Sendable {
         jobId: String,
         preferredExt: String,
         baseURL: String,
+        apiKey overrideKey: String? = nil,
         onProgress: @Sendable @escaping (Double?) -> Void
     ) async throws -> DownloadResult {
         let base = try Self.normalizedBaseURL(baseURL)
@@ -233,6 +255,7 @@ final class APIClient: Sendable {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "GET"
         request.timeoutInterval = 180
+        applyAuthHeader(to: &request, overrideKey: overrideKey)
 
         return try await performDownload(
             request: request,
@@ -248,6 +271,7 @@ final class APIClient: Sendable {
         formatId: String,
         preferredExt: String,
         baseURL: String,
+        apiKey overrideKey: String? = nil,
         onProgress: @Sendable @escaping (Double?) -> Void
     ) async throws -> DownloadResult {
         let base = try Self.normalizedBaseURL(baseURL)
@@ -257,6 +281,7 @@ final class APIClient: Sendable {
         request.httpMethod = "POST"
         request.timeoutInterval = 180
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        applyAuthHeader(to: &request, overrideKey: overrideKey)
         request.httpBody = try JSONEncoder().encode(DownloadRequest(url: videoURL, formatId: formatId))
 
         return try await performDownload(
@@ -303,6 +328,14 @@ final class APIClient: Sendable {
 
     // MARK: - Helpers
 
+    private func applyAuthHeader(to request: inout URLRequest, overrideKey: String?) {
+        let rawKey = overrideKey ?? apiKey
+        let cleaned = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleaned.isEmpty {
+            request.setValue(cleaned, forHTTPHeaderField: "X-API-Key")
+        }
+    }
+
     private func performDataRequest(_ request: URLRequest) async throws -> (Data, URLResponse) {
         do {
             return try await URLSession.shared.data(for: request)
@@ -323,11 +356,24 @@ final class APIClient: Sendable {
         }
     }
 
-    private func parseServerError(data: Data, statusCode: Int) -> ClipVaultError {
-        if let decoded = try? JSONDecoder().decode(APIErrorResponse.self, from: data) {
+    static func makeServerError(
+        from data: Data?,
+        statusCode: Int,
+        fallbackPrefix: String = "Ошибка сервера"
+    ) -> ClipVaultError {
+        let decoded = data.flatMap { try? JSONDecoder().decode(APIErrorResponse.self, from: $0) }
+        let codeUpper = decoded?.errorCode?.uppercased()
+
+        if statusCode == 401 || codeUpper == "UNAUTHORIZED" {
+            return .unauthorized(detail: decoded?.detail)
+        }
+        if statusCode == 429 || codeUpper == "RATE_LIMITED" {
+            return .rateLimited(detail: decoded?.detail)
+        }
+        if let decoded {
             return .serverError(detail: decoded.detail, code: decoded.errorCode)
         }
-        return .serverError(detail: "Ошибка сервера (код \(statusCode)).", code: nil)
+        return .serverError(detail: "\(fallbackPrefix) (код \(statusCode)).", code: nil)
     }
 }
 
@@ -527,14 +573,16 @@ private final class DownloadTaskDelegate: NSObject, URLSessionDownloadDelegate, 
     }
 
     private func parseErrorFromDownloadedTempFile(location: URL, statusCode: Int) -> ClipVaultError {
+        var payload: Data?
         if let handle = try? FileHandle(forReadingFrom: location) {
             defer { try? handle.close() }
-            let data = handle.readData(ofLength: 65_536)
-            if let decoded = try? JSONDecoder().decode(APIErrorResponse.self, from: data) {
-                return .serverError(detail: decoded.detail, code: decoded.errorCode)
-            }
+            payload = handle.readData(ofLength: 65_536)
         }
-        return .serverError(detail: "Ошибка загрузки с сервера (код \(statusCode)).", code: nil)
+        return APIClient.makeServerError(
+            from: payload,
+            statusCode: statusCode,
+            fallbackPrefix: "Ошибка загрузки с сервера"
+        )
     }
 
     private func sanitizeExtension(_ raw: String) -> String {

@@ -1,0 +1,7 @@
+{$DOMAIN} {
+    encode zstd gzip
+
+    reverse_proxy clipvault-api:8000 {
+        flush_interval -1
+    }
+}

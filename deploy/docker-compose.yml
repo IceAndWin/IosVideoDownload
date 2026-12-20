@@ -1,0 +1,52 @@
+services:
+  clipvault-api:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: clipvault-api
+    restart: unless-stopped
+    expose:
+      - "8000"
+    environment:
+      PORT: "8000"
+      MAX_DURATION_SECONDS: "${MAX_DURATION_SECONDS:-1200}"
+      MAX_FILESIZE_MB: "${MAX_FILESIZE_MB:-200}"
+      TMP_TTL_SECONDS: "${TMP_TTL_SECONDS:-900}"
+      MAX_CONCURRENT_DOWNLOADS: "${MAX_CONCURRENT_DOWNLOADS:-2}"
+      RATE_LIMIT_ENABLED: "${RATE_LIMIT_ENABLED:-true}"
+      RATE_LIMIT_EXTRACT_PER_MIN: "${RATE_LIMIT_EXTRACT_PER_MIN:-30}"
+      RATE_LIMIT_DOWNLOAD_PER_MIN: "${RATE_LIMIT_DOWNLOAD_PER_MIN:-15}"
+      APP_API_KEY: "${APP_API_KEY:-}"
+      CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-*}"
+      ENABLE_DOCS: "${ENABLE_DOCS:-false}"
+      YTDLP_COOKIES_B64: "${YTDLP_COOKIES_B64:-}"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    mem_limit: 1536m
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: clipvault-caddy
+    restart: unless-stopped
+    depends_on:
+      clipvault-api:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: "${DOMAIN:?Set DOMAIN in .env before starting}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    mem_limit: 128m
+
+volumes:
+  caddy_data:
+  caddy_config:

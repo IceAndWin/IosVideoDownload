@@ -18,6 +18,46 @@ def _get_int_env(name: str, default: int) -> int:
         return default
 
 
+def _get_float_env(name: str, default: float) -> float:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return float(raw.strip())
+    except ValueError:
+        return default
+
+
+def _get_bool_env(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    normalized = raw.strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    return default
+
+
+def _get_str_env(name: str) -> str | None:
+    raw = os.getenv(name)
+    if raw is None:
+        return None
+    stripped = raw.strip()
+    return stripped or None
+
+
+def _get_origins_env(
+    name: str, default: tuple[str, ...] = ("*",)
+) -> tuple[str, ...]:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    origins = tuple(item.strip() for item in raw.split(",") if item.strip())
+    return origins or default
+
+
 @dataclass(frozen=True)
 class Settings:
     """Immutable runtime settings loaded from environment variables."""
@@ -29,10 +69,16 @@ class Settings:
     tmp_ttl_seconds: int = _get_int_env("TMP_TTL_SECONDS", 900)
     tmp_base_dir: Path = Path(os.getenv("TMP_BASE_DIR", "/tmp/clipvault"))
     max_concurrent_downloads: int = _get_int_env("MAX_CONCURRENT_DOWNLOADS", 2)
-    download_semaphore_timeout: float = float(os.getenv("DOWNLOAD_SEMAPHORE_TIMEOUT", "15.0"))
+    download_semaphore_timeout: float = _get_float_env("DOWNLOAD_SEMAPHORE_TIMEOUT", 15.0)
     stream_chunk_size: int = 64 * 1024  # 64 KB
     ttl_cleanup_interval_seconds: int = _get_int_env("TTL_CLEANUP_INTERVAL_SECONDS", 60)
     ytdlp_cookies_b64: str | None = os.getenv("YTDLP_COOKIES_B64") or None
+    rate_limit_enabled: bool = _get_bool_env("RATE_LIMIT_ENABLED", True)
+    rate_limit_extract_per_min: int = _get_int_env("RATE_LIMIT_EXTRACT_PER_MIN", 30)
+    rate_limit_download_per_min: int = _get_int_env("RATE_LIMIT_DOWNLOAD_PER_MIN", 15)
+    app_api_key: str | None = _get_str_env("APP_API_KEY")
+    cors_allowed_origins: tuple[str, ...] = _get_origins_env("CORS_ALLOWED_ORIGINS", ("*",))
+    enable_docs: bool = _get_bool_env("ENABLE_DOCS", True)
 
     @property
     def max_filesize_bytes(self) -> int:
@@ -47,9 +93,15 @@ def get_settings() -> Settings:
         tmp_ttl_seconds=_get_int_env("TMP_TTL_SECONDS", 900),
         tmp_base_dir=Path(os.getenv("TMP_BASE_DIR", "/tmp/clipvault")),
         max_concurrent_downloads=_get_int_env("MAX_CONCURRENT_DOWNLOADS", 2),
-        download_semaphore_timeout=float(os.getenv("DOWNLOAD_SEMAPHORE_TIMEOUT", "15.0")),
+        download_semaphore_timeout=_get_float_env("DOWNLOAD_SEMAPHORE_TIMEOUT", 15.0),
         ttl_cleanup_interval_seconds=_get_int_env("TTL_CLEANUP_INTERVAL_SECONDS", 60),
         ytdlp_cookies_b64=os.getenv("YTDLP_COOKIES_B64") or None,
+        rate_limit_enabled=_get_bool_env("RATE_LIMIT_ENABLED", True),
+        rate_limit_extract_per_min=_get_int_env("RATE_LIMIT_EXTRACT_PER_MIN", 30),
+        rate_limit_download_per_min=_get_int_env("RATE_LIMIT_DOWNLOAD_PER_MIN", 15),
+        app_api_key=_get_str_env("APP_API_KEY"),
+        cors_allowed_origins=_get_origins_env("CORS_ALLOWED_ORIGINS", ("*",)),
+        enable_docs=_get_bool_env("ENABLE_DOCS", True),
     )
 
 

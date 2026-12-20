@@ -374,6 +374,8 @@ enum DownloadPhase: Equatable, Sendable {
 enum ClipVaultError: LocalizedError, Equatable, Sendable {
     case invalidBackendURL
     case invalidVideoURL
+    case unauthorized(detail: String? = nil)
+    case rateLimited(detail: String? = nil)
     case serverError(detail: String, code: String?)
     case notFound
     case networkError(String)
@@ -388,8 +390,22 @@ enum ClipVaultError: LocalizedError, Equatable, Sendable {
             return "Указан некорректный адрес сервера в настройках."
         case .invalidVideoURL:
             return "Вставьте корректную ссылку на видео (http:// или https://)."
-        case .serverError(let detail, _):
-            return Self.localizedServerMessage(detail)
+        case .unauthorized(let detail):
+            if let detail = detail?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !detail.isEmpty,
+               Self.containsCyrillic(detail) {
+                return detail
+            }
+            return "Доступ к серверу отклонён (401). Проверьте API-ключ в дополнительных настройках сервера."
+        case .rateLimited(let detail):
+            if let detail = detail?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !detail.isEmpty,
+               Self.containsCyrillic(detail) {
+                return detail
+            }
+            return "Превышен лимит запросов к серверу (429). Пожалуйста, подождите немного и попробуйте снова."
+        case .serverError(let detail, let code):
+            return Self.localizedServerMessage(detail, code: code)
         case .notFound:
             return "Задача загрузки не найдена на сервере."
         case .networkError(let message):
@@ -405,8 +421,22 @@ enum ClipVaultError: LocalizedError, Equatable, Sendable {
         }
     }
 
-    private static func localizedServerMessage(_ detail: String) -> String {
+    private static func localizedServerMessage(_ detail: String, code: String?) -> String {
+        let upperCode = code?.uppercased()
+        if upperCode == "UNAUTHORIZED" {
+            return unauthorized(detail: detail).errorDescription ?? detail
+        }
+        if upperCode == "RATE_LIMITED" {
+            return rateLimited(detail: detail).errorDescription ?? detail
+        }
+
         let lower = detail.lowercased()
+        if lower.contains("unauthorized") || lower.contains("invalid api key") || lower.contains("api key") {
+            return unauthorized(detail: detail).errorDescription ?? detail
+        }
+        if lower.contains("rate limit") || lower.contains("too many requests") {
+            return rateLimited(detail: detail).errorDescription ?? detail
+        }
         if lower.contains("unsupported") || lower.contains("unable to extract") {
             return "Не удалось извлечь видео по этой ссылке. Проверьте, что ролик публичный и ссылка верная."
         }
@@ -417,6 +447,12 @@ enum ClipVaultError: LocalizedError, Equatable, Sendable {
             return "Файл слишком большой для обработки. Выберите качество ниже."
         }
         return detail
+    }
+
+    private static func containsCyrillic(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            (0x0400...0x04FF).contains(scalar.value)
+        }
     }
 }
 

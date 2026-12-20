@@ -19,6 +19,10 @@ from app.downloader import (
 )
 from app.schemas import ErrorCode, JobMode, JobStage, JobStatus, JobStatusResponse
 
+MAX_STORED_JOBS = 50
+
+_TERMINAL_JOB_STATUSES = frozenset({"ready", "failed", "cancelled"})
+
 
 @dataclass
 class JobRecord:
@@ -59,9 +63,39 @@ class JobRecord:
 class JobManager:
     """Thread-safe manager for background download jobs and TTL cleanup."""
 
-    def __init__(self) -> None:
+    def __init__(self, max_stored_jobs: int = MAX_STORED_JOBS) -> None:
         self._jobs: dict[str, JobRecord] = {}
         self._lock = threading.Lock()
+        self._max_stored_jobs = max(1, max_stored_jobs)
+
+    @property
+    def job_count(self) -> int:
+        with self._lock:
+            return len(self._jobs)
+
+    def _select_eviction_candidate_locked(self) -> JobRecord | None:
+        non_streaming = [r for r in self._jobs.values() if not r.streaming]
+        pool = non_streaming if non_streaming else list(self._jobs.values())
+        if not pool:
+            return None
+        return min(
+            pool,
+            key=lambda r: (
+                0 if r.status in _TERMINAL_JOB_STATUSES else 1,
+                r.updated_at,
+                r.created_at,
+            ),
+        )
+
+    @staticmethod
+    def _cleanup_evicted_records(records: list[JobRecord]) -> None:
+        for record in records:
+            record.cancel_event.set()
+            if record.task is not None and not record.task.done():
+                record.task.cancel()
+            if record.media is not None:
+                shutil.rmtree(record.media.temp_dir, ignore_errors=True)
+                record.media = None
 
     def create_job(self, url: str, format_id: str, settings: Settings) -> JobRecord:
         record = JobRecord(
@@ -69,8 +103,19 @@ class JobManager:
             url=url,
             format_id=format_id,
         )
+        evicted: list[JobRecord] = []
         with self._lock:
+            while len(self._jobs) >= self._max_stored_jobs:
+                victim = self._select_eviction_candidate_locked()
+                if victim is None:
+                    break
+                self._jobs.pop(victim.job_id, None)
+                victim.cancel_event.set()
+                victim.status = "cancelled"
+                victim.stage = "cancelled"
+                evicted.append(victim)
             self._jobs[record.job_id] = record
+        self._cleanup_evicted_records(evicted)
         record.task = asyncio.create_task(self._run_job(record, settings))
         return record
 
@@ -210,24 +255,14 @@ class JobManager:
                 if (now - record.updated_at) >= ttl_seconds:
                     expired.append(self._jobs.pop(job_id))
 
-        for record in expired:
-            record.cancel_event.set()
-            if record.task is not None and not record.task.done():
-                record.task.cancel()
-            if record.media is not None:
-                shutil.rmtree(record.media.temp_dir, ignore_errors=True)
+        self._cleanup_evicted_records(expired)
         return len(expired)
 
     def clear_all(self) -> None:
         with self._lock:
             records = list(self._jobs.values())
             self._jobs.clear()
-        for record in records:
-            record.cancel_event.set()
-            if record.task is not None and not record.task.done():
-                record.task.cancel()
-            if record.media is not None:
-                shutil.rmtree(record.media.temp_dir, ignore_errors=True)
+        self._cleanup_evicted_records(records)
 
 
 job_manager = JobManager()
