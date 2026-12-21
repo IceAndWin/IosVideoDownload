@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import gc
 import json
+import logging
 import os
 import re
 import shutil
@@ -838,24 +840,30 @@ def _mp4_has_faststart(file_path: Path) -> bool:
 
 
 def _ensure_ios_compatible_mp4(file_path: Path, temp_dir: Path) -> Path:
-    """Guarantee H.264 + AAC MP4 with +faststart moov atom when ffmpeg is available."""
+    """Guarantee iOS-native H.264/HEVC + AAC MP4 with +faststart within low RAM limits."""
     if not is_ffmpeg_available():
         return file_path
 
+    gc.collect()
     vcodec, acodec = _probe_codecs(file_path)
     is_mp4 = file_path.suffix.lower() == ".mp4"
-    video_ok = vcodec == "h264"
+    is_h264 = vcodec == "h264"
+    is_hevc = vcodec in {"hevc", "h265"}
+    video_ok = is_h264 or is_hevc
     audio_ok = acodec in (None, "aac")
 
-    if is_mp4 and video_ok and audio_ok and _mp4_has_faststart(file_path):
+    # H.264 + AAC MP4 with faststart needs zero ffmpeg processing
+    if is_mp4 and is_h264 and audio_ok and _mp4_has_faststart(file_path):
         return file_path
 
     target_path = temp_dir / f"{file_path.stem}_ios.mp4"
 
-    if is_mp4 and video_ok and audio_ok:
+    if is_mp4 and is_h264 and audio_ok:
         cmd = [
             "ffmpeg",
             "-y",
+            "-threads",
+            "1",
             "-i",
             str(file_path),
             "-c",
@@ -865,32 +873,40 @@ def _ensure_ios_compatible_mp4(file_path: Path, temp_dir: Path) -> Path:
             str(target_path),
         ]
     elif video_ok:
+        # Copy H.264 or HEVC video without re-encoding (low RAM, ~15MB); tag HEVC as hvc1 for iOS QuickTime/AVPlayer
+        video_args = ["-c:v", "copy", "-tag:v", "hvc1"] if is_hevc else ["-c:v", "copy"]
         audio_args = ["-c:a", "copy"] if audio_ok else ["-c:a", "aac", "-b:a", "128k"]
         cmd = [
             "ffmpeg",
             "-y",
+            "-threads",
+            "1",
             "-i",
             str(file_path),
-            "-c:v",
-            "copy",
+            *video_args,
             *audio_args,
             "-movflags",
             "+faststart",
             str(target_path),
         ]
     else:
+        # Low-RAM single-threaded H.264 fallback for VP9/AV1 so 512MB Render containers never OOM
         audio_args = ["-c:a", "copy"] if audio_ok else ["-c:a", "aac", "-b:a", "128k"]
         cmd = [
             "ffmpeg",
             "-y",
+            "-threads",
+            "1",
             "-i",
             str(file_path),
             "-c:v",
             "libx264",
             "-preset",
-            "veryfast",
+            "ultrafast",
             "-crf",
-            "23",
+            "24",
+            "-x264-params",
+            "rc-lookahead=10:sync-lookahead=0:bframes=0",
             "-pix_fmt",
             "yuv420p",
             *audio_args,
@@ -900,7 +916,14 @@ def _ensure_ios_compatible_mp4(file_path: Path, temp_dir: Path) -> Path:
         ]
 
     try:
-        subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=True)
+        subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=300,
+            check=True,
+        )
     except subprocess.SubprocessError:
         if target_path.exists():
             target_path.unlink(missing_ok=True)
@@ -969,6 +992,7 @@ def _build_download_opts(
         "match_filter": _duration_match_filter,
         "socket_timeout": 30,
         "retries": 2,
+        "concurrent_fragment_downloads": 1,
     }
     if cookie_file:
         opts["cookiefile"] = cookie_file
@@ -1022,17 +1046,21 @@ def _build_download_opts(
                 h = height_caps[format_id]
                 opts["format"] = (
                     f"bv*[vcodec^=avc1][height<={h}]+ba[acodec^=mp4a]/"
+                    f"bv*[vcodec~='^(hvc1|hev1|hevc)'][height<={h}]+ba[acodec^=mp4a]/"
                     f"b[ext=mp4][vcodec^=avc1][height<={h}]/"
+                    f"b[ext=mp4][height<={h}]/"
                     f"bv*[height<={h}]+ba/b[height<={h}]/b"
                 )
             else:
                 opts["format"] = (
-                    "bv*[vcodec^=avc1]+ba[acodec^=mp4a]/"
+                    "bv*[vcodec^=avc1][height<=1080]+ba[acodec^=mp4a]/"
+                    "bv*[vcodec~='^(hvc1|hev1|hevc)'][height<=1080]+ba[acodec^=mp4a]/"
                     "b[ext=mp4][vcodec^=avc1]/"
-                    "bv*+ba/b"
+                    "b[ext=mp4]/"
+                    "bv*[height<=1080]+ba/b[height<=1080]/b"
                 )
             opts["merge_output_format"] = "mp4"
-            opts["postprocessor_args"] = {"ffmpeg": ["-movflags", "+faststart"]}
+            opts["postprocessor_args"] = {"ffmpeg": ["-threads", "1", "-movflags", "+faststart"]}
         else:
             # Progressive single-stream fallback when ffmpeg is unavailable locally
             if format_id in height_caps:
