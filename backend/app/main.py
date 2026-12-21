@@ -11,7 +11,7 @@ import shutil
 import uuid
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urljoin, urlsplit
 
 import anyio
 import httpx
@@ -20,7 +20,6 @@ from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
-from starlette.background import BackgroundTask
 from starlette.types import Send
 
 from app.config import Settings, get_settings, is_ffmpeg_available
@@ -114,8 +113,9 @@ async def _stream_file_chunks(
     chunk_size: int,
     cleanup_fn: Callable[[], None] | None = None,
 ) -> AsyncIterator[bytes]:
-    """Stream file in bounded chunks and guarantee handle + temp cleanup on exit."""
+    """Stream file in bounded chunks and guarantee handle + single temp cleanup on exit."""
     handle = await asyncio.to_thread(open, file_path, "rb")
+    cleaned_up = False
     try:
         while True:
             chunk = await asyncio.to_thread(handle.read, chunk_size)
@@ -123,11 +123,13 @@ async def _stream_file_chunks(
                 break
             yield chunk
     finally:
-        try:
-            handle.close()
-        finally:
-            if cleanup_fn is not None:
-                cleanup_fn()
+        with anyio.CancelScope(shield=True):
+            try:
+                await asyncio.to_thread(handle.close)
+            finally:
+                if cleanup_fn is not None and not cleaned_up:
+                    cleaned_up = True
+                    await asyncio.to_thread(cleanup_fn)
 
 
 def _build_media_headers(
@@ -186,8 +188,19 @@ def _build_streaming_response(
         ),
         media_type=media.content_type,
         headers=headers,
-        background=BackgroundTask(effective_cleanup),
     )
+
+
+_DIRECT_PROXY_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+_DIRECT_PROXY_MAX_REDIRECTS = 5
+
+
+def _origin_of(url: str) -> tuple[str, str, int]:
+    parts = urlsplit(url)
+    scheme = parts.scheme.lower()
+    host = (parts.hostname or "").lower()
+    port = parts.port or (443 if scheme == "https" else 80)
+    return (scheme, host, port)
 
 
 async def _handle_download(raw_url: str, format_id: str) -> StreamingResponse:
@@ -203,18 +216,51 @@ async def _handle_download(raw_url: str, format_id: str) -> StreamingResponse:
     )
     if direct is not None:
         client = httpx.AsyncClient(
-            follow_redirects=True,
+            follow_redirects=False,
             timeout=httpx.Timeout(connect=15.0, read=60.0, write=30.0, pool=15.0),
         )
         upstream_resp: httpx.Response | None = None
+        current_url = direct.stream_url
+        req_headers = dict(direct.headers)
         try:
-            req = client.build_request("GET", direct.stream_url, headers=direct.headers)
-            upstream_resp = await client.send(req, stream=True)
+            for _ in range(_DIRECT_PROXY_MAX_REDIRECTS + 1):
+                req = client.build_request("GET", current_url, headers=req_headers)
+                upstream_resp = await client.send(req, stream=True)
+                if upstream_resp.status_code not in _DIRECT_PROXY_REDIRECT_STATUSES:
+                    break
+
+                location = upstream_resp.headers.get("location")
+                await upstream_resp.aclose()
+                upstream_resp = None
+                if not location:
+                    break
+
+                next_url = urljoin(current_url, location)
+                validated_next_url = await validate_safe_url(next_url)
+                if _origin_of(validated_next_url) != _origin_of(current_url):
+                    req_headers = {
+                        k: v
+                        for k, v in req_headers.items()
+                        if k.lower() not in {"cookie", "authorization"}
+                    }
+                current_url = validated_next_url
+        except UrlValidationError:
+            if upstream_resp is not None:
+                await upstream_resp.aclose()
+            if not client.is_closed:
+                await client.aclose()
+            raise
         except httpx.HTTPError:
-            await client.aclose()
+            if upstream_resp is not None:
+                await upstream_resp.aclose()
+            if not client.is_closed:
+                await client.aclose()
             upstream_resp = None
         except Exception:
-            await client.aclose()
+            if upstream_resp is not None:
+                await upstream_resp.aclose()
+            if not client.is_closed:
+                await client.aclose()
             raise
 
         if upstream_resp is not None and upstream_resp.status_code in (200, 206):
@@ -222,6 +268,19 @@ async def _handle_download(raw_url: str, format_id: str) -> StreamingResponse:
             content_length = (
                 upstream_cl if upstream_cl and upstream_cl.isdigit() else None
             )
+            if content_length is not None and int(content_length) > settings.max_filesize_bytes:
+                with anyio.CancelScope(shield=True):
+                    try:
+                        await upstream_resp.aclose()
+                    finally:
+                        if not client.is_closed:
+                            await client.aclose()
+                raise MediaError(
+                    "DOWNLOAD_FAILED",
+                    f"Размер файла превышает допустимый лимит ({settings.max_filesize_mb} МБ).",
+                    status_code=400,
+                )
+
             headers = _build_media_headers(
                 filename=direct.filename,
                 title=direct.title,
@@ -230,20 +289,27 @@ async def _handle_download(raw_url: str, format_id: str) -> StreamingResponse:
                 content_length=content_length,
                 stream_mode="direct-proxy",
             )
+            max_bytes = settings.max_filesize_bytes
 
             async def _iter_upstream_chunks() -> AsyncIterator[bytes]:
+                bytes_streamed = 0
                 try:
                     async for chunk in upstream_resp.aiter_bytes(
                         chunk_size=settings.stream_chunk_size
                     ):
-                        if chunk:
-                            yield chunk
+                        if not chunk:
+                            continue
+                        bytes_streamed += len(chunk)
+                        if bytes_streamed > max_bytes:
+                            break
+                        yield chunk
                 finally:
                     with anyio.CancelScope(shield=True):
                         try:
                             await upstream_resp.aclose()
                         finally:
-                            await client.aclose()
+                            if not client.is_closed:
+                                await client.aclose()
 
             return _SafeStreamingResponse(
                 _iter_upstream_chunks(),
@@ -253,6 +319,7 @@ async def _handle_download(raw_url: str, format_id: str) -> StreamingResponse:
 
         if upstream_resp is not None:
             await upstream_resp.aclose()
+        if not client.is_closed:
             await client.aclose()
 
     media = await download_media(safe_url, format_id=format_id, settings=settings)
@@ -375,7 +442,7 @@ def create_app(initial_settings: Settings | None = None) -> FastAPI:
             ).model_dump(),
         )
 
-    @fastapi_app.get("/", response_model=RootResponse)
+    @fastapi_app.api_route("/", methods=["GET", "HEAD"], response_model=RootResponse)
     async def root() -> RootResponse:
         return RootResponse(
             service="clipvault-api",
@@ -383,7 +450,7 @@ def create_app(initial_settings: Settings | None = None) -> FastAPI:
             health="/health",
         )
 
-    @fastapi_app.get("/health", response_model=HealthResponse)
+    @fastapi_app.api_route("/health", methods=["GET", "HEAD"], response_model=HealthResponse)
     async def health() -> HealthResponse:
         settings = get_settings()
         return HealthResponse(
@@ -479,6 +546,14 @@ def create_app(initial_settings: Settings | None = None) -> FastAPI:
     @fastapi_app.get("/api/v1/jobs/{job_id}/file", response_model=None)
     async def download_job_file(job_id: str) -> StreamingResponse | JSONResponse:
         state, media = job_manager.acquire_file_for_streaming(job_id)
+        if state == "in_progress":
+            return JSONResponse(
+                status_code=409,
+                content=ErrorResponse(
+                    detail="Файл уже передаётся другому запросу.",
+                    error_code="JOB_NOT_READY",
+                ).model_dump(),
+            )
         if state == "not_ready":
             return JSONResponse(
                 status_code=409,

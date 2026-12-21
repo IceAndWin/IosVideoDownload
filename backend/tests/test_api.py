@@ -503,14 +503,28 @@ def test_ensure_ios_compatible_mp4_copies_h264_and_transcodes_opus(
 
     captured_cmds: list[list[str]] = []
 
-    def fake_run(cmd: list[str], *args: Any, **kwargs: Any) -> Any:
-        captured_cmds.append(cmd)
-        Path(cmd[-1]).write_bytes(b"remuxed_mp4")
-        return None
+    class _FakePopen:
+        returncode = 0
+
+        def __init__(self, cmd: list[str], *args: Any, **kwargs: Any) -> None:
+            captured_cmds.append(cmd)
+            Path(cmd[-1]).write_bytes(b"remuxed_mp4")
+
+        def poll(self) -> int:
+            return self.returncode
+
+        def terminate(self) -> None:
+            return None
+
+        def kill(self) -> None:
+            return None
+
+        def wait(self, timeout: float | None = None) -> int:
+            return self.returncode
 
     monkeypatch.setattr(downloader, "is_ffmpeg_available", lambda: True)
     monkeypatch.setattr(downloader, "_probe_codecs", lambda _p: ("h264", "opus"))
-    monkeypatch.setattr(downloader.subprocess, "run", fake_run)
+    monkeypatch.setattr(downloader.subprocess, "Popen", _FakePopen)
 
     out = downloader._ensure_ios_compatible_mp4(src, tmp_path)
     assert out.exists()
@@ -603,14 +617,28 @@ def test_mp4_has_faststart_skips_redundant_ffmpeg_pass(
 
     captured_cmds: list[list[str]] = []
 
-    def fake_run(cmd: list[str], *args: Any, **kwargs: Any) -> Any:
-        captured_cmds.append(cmd)
-        Path(cmd[-1]).write_bytes(b"remuxed_faststart")
-        return None
+    class _FakePopen:
+        returncode = 0
+
+        def __init__(self, cmd: list[str], *args: Any, **kwargs: Any) -> None:
+            captured_cmds.append(cmd)
+            Path(cmd[-1]).write_bytes(b"remuxed_faststart")
+
+        def poll(self) -> int:
+            return self.returncode
+
+        def terminate(self) -> None:
+            return None
+
+        def kill(self) -> None:
+            return None
+
+        def wait(self, timeout: float | None = None) -> int:
+            return self.returncode
 
     monkeypatch.setattr(downloader, "is_ffmpeg_available", lambda: True)
     monkeypatch.setattr(downloader, "_probe_codecs", lambda _p: ("h264", "aac"))
-    monkeypatch.setattr(downloader.subprocess, "run", fake_run)
+    monkeypatch.setattr(downloader.subprocess, "Popen", _FakePopen)
 
     # Faststart MP4 should be returned directly without invoking ffmpeg
     out_fast = downloader._ensure_ios_compatible_mp4(faststart_mp4, tmp_path)
@@ -1297,7 +1325,7 @@ def test_client_disconnect_mid_stream_cleans_up_temp_dir_and_upstream(
 def test_job_manager_max_capacity_and_expired_cleanup(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    assert MAX_STORED_JOBS == 50
+    assert MAX_STORED_JOBS == 10
     manager = JobManager(max_stored_jobs=3)
 
     async def slow_download(
@@ -1358,3 +1386,691 @@ def test_job_manager_max_capacity_and_expired_cleanup(
         assert manager.job_count == 0
 
     asyncio.run(run_capacity_test())
+
+
+def test_head_root_and_health_return_200() -> None:
+    with TestClient(app) as client:
+        res_root = client.head("/")
+        assert res_root.status_code == 200
+
+        res_health = client.head("/health")
+        assert res_health.status_code == 200
+
+
+def test_direct_proxy_ssrf_redirect_blocked_and_cross_origin_cookie_stripped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _mock_public_dns(monkeypatch)
+    monkeypatch.setenv("TMP_BASE_DIR", str(tmp_path))
+
+    # 1. Redirect to metadata IP must return 400 INVALID_URL and NOT fall back to yt-dlp
+    ytdlp_called = False
+
+    def fail_if_ytdlp_called(*args: Any, **kwargs: Any) -> Any:
+        nonlocal ytdlp_called
+        ytdlp_called = True
+        raise AssertionError("yt-dlp fallback must not execute on SSRF redirect")
+
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", fail_if_ytdlp_called)
+
+    downloader._set_cached_extract_info(
+        "https://www.tiktok.com/@u/video/ssrf_redir",
+        {
+            "id": "ssrf_redir",
+            "title": "SSRF Redirect",
+            "extractor_key": "TikTok",
+            "http_headers": {
+                "User-Agent": "ClipVault/1.0",
+                "Cookie": "session=secret",
+            },
+            "formats": [
+                {
+                    "format_id": "h264",
+                    "url": "https://cdn1.tiktok.example.com/start.mp4",
+                    "ext": "mp4",
+                    "protocol": "https",
+                    "vcodec": "avc1",
+                    "acodec": "mp4a",
+                    "width": 1080,
+                    "height": 1920,
+                }
+            ],
+        },
+    )
+
+    class _MockRedirectResp:
+        def __init__(self, status_code: int, headers: dict[str, str], body: bytes = b"") -> None:
+            self.status_code = status_code
+            self.headers = httpx.Headers(headers)
+            self._body = body
+
+        async def aiter_bytes(self, chunk_size: int = 65536):
+            if self._body:
+                yield self._body
+
+        async def aclose(self) -> None:
+            return None
+
+    async def fake_send_ssrf(
+        self: httpx.AsyncClient, request: httpx.Request, *, stream: bool = False, **kwargs: Any
+    ) -> Any:
+        return _MockRedirectResp(
+            302,
+            {"Location": "http://169.254.169.254/latest/meta-data/"},
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", fake_send_ssrf)
+
+    with TestClient(app) as client:
+        res_ssrf = client.post(
+            "/api/v1/download",
+            json={"url": "https://www.tiktok.com/@u/video/ssrf_redir", "format_id": "best"},
+        )
+    assert res_ssrf.status_code == 400
+    assert res_ssrf.json()["error_code"] == "INVALID_URL"
+    assert ytdlp_called is False
+
+    # 2. Same-origin relative redirect keeps Cookie; cross-origin redirect strips Cookie/Authorization
+    seen_hops: list[tuple[str, dict[str, str]]] = []
+    payload = b"SAFE_REDIRECT_MP4" * 100
+
+    async def fake_send_hops(
+        self: httpx.AsyncClient, request: httpx.Request, *, stream: bool = False, **kwargs: Any
+    ) -> Any:
+        seen_hops.append((str(request.url), dict(request.headers)))
+        if len(seen_hops) == 1:
+            return _MockRedirectResp(302, {"Location": "/same-origin.mp4"})
+        if len(seen_hops) == 2:
+            return _MockRedirectResp(307, {"Location": "https://cdn2.other.example.com/final.mp4"})
+        return _MockRedirectResp(200, {"content-length": str(len(payload))}, body=payload)
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", fake_send_hops)
+    downloader._set_cached_extract_info(
+        "https://www.tiktok.com/@u/video/safe_redir",
+        {
+            "id": "safe_redir",
+            "title": "Safe Redirect",
+            "extractor_key": "TikTok",
+            "http_headers": {"User-Agent": "ClipVault/1.0", "Cookie": "sid=abc"},
+            "formats": [
+                {
+                    "format_id": "h264",
+                    "url": "https://cdn1.tiktok.example.com/init.mp4",
+                    "ext": "mp4",
+                    "protocol": "https",
+                    "vcodec": "avc1",
+                    "acodec": "mp4a",
+                    "width": 1080,
+                    "height": 1920,
+                }
+            ],
+        },
+    )
+
+    with TestClient(app) as client:
+        res_ok = client.post(
+            "/api/v1/download",
+            json={"url": "https://www.tiktok.com/@u/video/safe_redir", "format_id": "best"},
+        )
+    assert res_ok.status_code == 200
+    assert res_ok.content == payload
+    assert len(seen_hops) == 3
+    assert seen_hops[0][0] == "https://cdn1.tiktok.example.com/init.mp4"
+    assert seen_hops[0][1].get("cookie") == "sid=abc"
+    # Same-origin relative redirect resolved and kept Cookie
+    assert seen_hops[1][0] == "https://cdn1.tiktok.example.com/same-origin.mp4"
+    assert seen_hops[1][1].get("cookie") == "sid=abc"
+    # Cross-origin redirect stripped Cookie while keeping User-Agent
+    assert seen_hops[2][0] == "https://cdn2.other.example.com/final.mp4"
+    assert "cookie" not in seen_hops[2][1]
+    assert seen_hops[2][1].get("user-agent") == "ClipVault/1.0"
+
+
+def test_direct_proxy_enforces_max_filesize_cap(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _mock_public_dns(monkeypatch)
+    monkeypatch.setenv("TMP_BASE_DIR", str(tmp_path))
+    monkeypatch.setenv("MAX_FILESIZE_MB", "1")  # 1 MB limit
+
+    downloader._set_cached_extract_info(
+        "https://www.tiktok.com/@u/video/oversize",
+        {
+            "id": "oversize",
+            "title": "Oversize",
+            "extractor_key": "TikTok",
+            "formats": [
+                {
+                    "format_id": "h264",
+                    "url": "https://cdn.tiktok.example.com/oversize.mp4",
+                    "ext": "mp4",
+                    "protocol": "https",
+                    "vcodec": "avc1",
+                    "acodec": "mp4a",
+                    "width": 1080,
+                    "height": 1920,
+                }
+            ],
+        },
+    )
+
+    class _OversizeHeaderResp:
+        status_code = 200
+        headers = httpx.Headers({"content-length": str(2 * 1024 * 1024)})
+        closed = False
+
+        async def aiter_bytes(self, chunk_size: int = 65536):
+            yield b"should_not_stream"
+
+        async def aclose(self) -> None:
+            self.closed = True
+
+    async def fake_send_oversize(
+        self: httpx.AsyncClient, request: httpx.Request, *, stream: bool = False, **kwargs: Any
+    ) -> Any:
+        return _OversizeHeaderResp()
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", fake_send_oversize)
+
+    with TestClient(app) as client:
+        res = client.post(
+            "/api/v1/download",
+            json={"url": "https://www.tiktok.com/@u/video/oversize", "format_id": "best"},
+        )
+    assert res.status_code == 400
+    assert res.json()["error_code"] == "DOWNLOAD_FAILED"
+
+
+def test_resolve_safe_redirects_retries_405_and_501_with_range_get(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _mock_public_dns(monkeypatch)
+
+    seen_methods: list[tuple[str, str, dict[str, str]]] = []
+
+    async def fake_head_405(
+        self: httpx.AsyncClient, url: str, *args: Any, **kwargs: Any
+    ) -> httpx.Response:
+        seen_methods.append(("HEAD", url, {}))
+        return httpx.Response(405, request=httpx.Request("HEAD", url))
+
+    class _FakeStreamCtx:
+        def __init__(self, resp: httpx.Response) -> None:
+            self._resp = resp
+
+        async def __aenter__(self) -> httpx.Response:
+            return self._resp
+
+        async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
+            return False
+
+    def fake_stream(
+        self: httpx.AsyncClient, method: str, url: str, *, headers: dict[str, str] | None = None, **kwargs: Any
+    ) -> _FakeStreamCtx:
+        seen_methods.append((method, url, dict(headers or {})))
+        if "start" in url:
+            return _FakeStreamCtx(
+                httpx.Response(
+                    302,
+                    headers={"Location": "https://cdn.example.com/final"},
+                    request=httpx.Request(method, url),
+                )
+            )
+        return _FakeStreamCtx(httpx.Response(200, request=httpx.Request(method, url)))
+
+    monkeypatch.setattr(httpx.AsyncClient, "head", fake_head_405)
+    monkeypatch.setattr(httpx.AsyncClient, "stream", fake_stream)
+
+    resolved = asyncio.run(security.resolve_safe_redirects("https://short.example.com/start"))
+    assert resolved == "https://cdn.example.com/final"
+    assert seen_methods[0][0] == "HEAD"
+    assert seen_methods[1] == ("GET", "https://short.example.com/start", {"Range": "bytes=0-0"})
+    assert seen_methods[2][0] == "HEAD"
+    assert seen_methods[3] == ("GET", "https://cdn.example.com/final", {"Range": "bytes=0-0"})
+
+
+def test_rate_limit_antispoofing_rightmost_xff_and_cf_connecting_ip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _mock_public_dns(monkeypatch)
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", _DummyYDL)
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "true")
+    monkeypatch.setenv("RATE_LIMIT_EXTRACT_PER_MIN", "2")
+
+    with TestClient(app) as client:
+        # Attacker rotates spoofed leftmost IP in XFF, while proxy appends true public IP 1.2.3.4 + private 10.0.0.1
+        for idx in range(2):
+            res = client.post(
+                "/api/v1/extract",
+                json={"url": "https://www.tiktok.com/@u/video/1"},
+                headers={"X-Forwarded-For": f"8.8.8.{idx + 1}, 1.2.3.4, 10.0.0.1"},
+            )
+            assert res.status_code == 200
+
+        # 3rd request with different spoofed leftmost IP still resolves to 1.2.3.4 -> 429!
+        blocked = client.post(
+            "/api/v1/extract",
+            json={"url": "https://www.tiktok.com/@u/video/1"},
+            headers={"X-Forwarded-For": "9.9.9.9, 1.2.3.4, 10.0.0.2"},
+        )
+        assert blocked.status_code == 429
+        assert blocked.json()["error_code"] == "RATE_LIMITED"
+
+        # CF-Connecting-IP takes priority over spoofed X-Forwarded-For
+        for _ in range(2):
+            cf_ok = client.post(
+                "/api/v1/extract",
+                json={"url": "https://www.tiktok.com/@u/video/1"},
+                headers={
+                    "CF-Connecting-IP": "1.0.0.1",
+                    "X-Forwarded-For": "1.2.3.4",
+                },
+            )
+            assert cf_ok.status_code == 200
+
+        cf_blocked = client.post(
+            "/api/v1/extract",
+            json={"url": "https://www.tiktok.com/@u/video/1"},
+            headers={
+                "CF-Connecting-IP": "1.0.0.1",
+                "X-Forwarded-For": "8.8.4.4",
+            },
+        )
+        assert cf_blocked.status_code == 429
+
+
+def test_portrait_1080x1920_format_selector_and_best_no_dash_downgrade(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(downloader, "is_ffmpeg_available", lambda: True)
+    cfg = Settings(tmp_base_dir=tmp_path)
+
+    opts_1080 = downloader._build_download_opts(tmp_path, "best_1080", cfg, None, None)
+    opts_best = downloader._build_download_opts(tmp_path, "best", cfg, None, None)
+
+    for fmt_str in (opts_1080["format"], opts_best["format"]):
+        assert "[height<=1080]" in fmt_str
+        assert "[width<=1080]" in fmt_str
+
+    # Verify with real yt_dlp.YoutubeDL.build_format_selector on portrait 1080x1920 + 720x1280 + 4K 2160x3840
+    ydl = downloader.yt_dlp.YoutubeDL({"quiet": True})
+    formats = [
+        {
+            "format_id": "720_portrait",
+            "url": "https://cdn.example.com/720.mp4",
+            "ext": "mp4",
+            "vcodec": "avc1",
+            "acodec": "none",
+            "width": 720,
+            "height": 1280,
+            "tbr": 1500,
+        },
+        {
+            "format_id": "1080_portrait",
+            "url": "https://cdn.example.com/1080.mp4",
+            "ext": "mp4",
+            "vcodec": "avc1",
+            "acodec": "none",
+            "width": 1080,
+            "height": 1920,
+            "tbr": 3000,
+        },
+        {
+            "format_id": "4k_portrait",
+            "url": "https://cdn.example.com/4k.mp4",
+            "ext": "mp4",
+            "vcodec": "avc1",
+            "acodec": "none",
+            "width": 2160,
+            "height": 3840,
+            "tbr": 9000,
+        },
+        {
+            "format_id": "audio_m4a",
+            "url": "https://cdn.example.com/audio.m4a",
+            "ext": "m4a",
+            "vcodec": "none",
+            "acodec": "mp4a",
+            "abr": 128,
+        },
+    ]
+    info = {"formats": formats}
+    ydl.sort_formats(info)
+    selected = list(ydl.build_format_selector(opts_1080["format"])(info))
+    assert [f["format_id"] for f in selected] == ["1080_portrait+audio_m4a"]
+
+    # Also verify _select_direct_mp4_format for format_id="best" never downgrades 1080p DASH to 720p progressive
+    dash_vs_prog = {
+        "id": "no_downgrade",
+        "formats": [
+            {
+                "url": "https://cdn.example.com/720p.mp4",
+                "ext": "mp4",
+                "protocol": "https",
+                "vcodec": "avc1",
+                "acodec": "mp4a",
+                "width": 1280,
+                "height": 720,
+            },
+            {
+                "url": "https://cdn.example.com/1080p_dash.mp4",
+                "ext": "mp4",
+                "protocol": "https",
+                "vcodec": "avc1",
+                "acodec": "none",
+                "width": 1920,
+                "height": 1080,
+            },
+            {
+                "url": "https://cdn.example.com/audio.m4a",
+                "ext": "m4a",
+                "protocol": "https",
+                "vcodec": "none",
+                "acodec": "mp4a",
+            },
+        ],
+    }
+    assert downloader._select_direct_mp4_format(dash_vs_prog, "best", cfg) is None
+
+
+def test_concurrent_job_file_returns_409_and_single_cleanup(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _mock_public_dns(monkeypatch)
+    monkeypatch.setenv("TMP_BASE_DIR", str(tmp_path))
+
+    job_dir = tmp_path / "job_race"
+    job_dir.mkdir()
+    media_file = job_dir / "clip.mp4"
+    media_file.write_bytes(b"R" * (64 * 1024 * 2))
+    media = downloader.DownloadedMedia(
+        file_path=media_file,
+        temp_dir=job_dir,
+        filename="clip.mp4",
+        content_type="video/mp4",
+        title="Race Test",
+        platform="youtube",
+        ext="mp4",
+        filesize=media_file.stat().st_size,
+    )
+
+    from app.jobs import JobRecord
+
+    rec = JobRecord(
+        job_id="racejob123",
+        url="https://youtube.com/watch?v=race",
+        format_id="best",
+        status="ready",
+        stage="ready",
+        percent=100.0,
+        media=media,
+    )
+    with job_manager._lock:
+        job_manager._jobs[rec.job_id] = rec
+
+    finalize_calls = 0
+    orig_finalize = job_manager.finalize_streamed_job
+
+    def counting_finalize(job_id: str, temp_dir: Path) -> None:
+        nonlocal finalize_calls
+        finalize_calls += 1
+        orig_finalize(job_id, temp_dir)
+
+    monkeypatch.setattr(job_manager, "finalize_streamed_job", counting_finalize)
+
+    # First caller acquires streaming lock
+    state1, acquired_media = job_manager.acquire_file_for_streaming("racejob123")
+    assert state1 == "ok"
+    assert acquired_media is not None
+
+    # Second concurrent caller via HTTP gets 409 JOB_NOT_READY
+    with TestClient(app) as client:
+        res_race = client.get("/api/v1/jobs/racejob123/file")
+        assert res_race.status_code == 409
+        assert res_race.json()["error_code"] == "JOB_NOT_READY"
+
+    # Reset streaming flag and stream via HTTP -> cleanup runs strictly once
+    with job_manager._lock:
+        job_manager._jobs["racejob123"].streaming = False
+
+    with TestClient(app) as client:
+        res_ok = client.get("/api/v1/jobs/racejob123/file")
+        assert res_ok.status_code == 200
+        assert len(res_ok.content) == 64 * 1024 * 2
+
+    assert finalize_calls == 1
+    assert not job_dir.exists()
+
+
+def test_ffmpeg_failure_on_webm_raises_media_error_and_cancel_terminates_popen(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    webm_file = tmp_path / "video.webm"
+    webm_file.write_bytes(b"WEBM_DATA")
+
+    class _FailingPopen:
+        returncode = 1
+
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def poll(self) -> int:
+            return self.returncode
+
+        def terminate(self) -> None:
+            pass
+
+        def kill(self) -> None:
+            pass
+
+        def wait(self, timeout: float | None = None) -> int:
+            return self.returncode
+
+    monkeypatch.setattr(downloader, "is_ffmpeg_available", lambda: True)
+    monkeypatch.setattr(downloader, "_probe_codecs", lambda _p: ("vp9", "opus"))
+    monkeypatch.setattr(downloader.subprocess, "Popen", _FailingPopen)
+
+    with pytest.raises(downloader.MediaError) as exc_info:
+        downloader._ensure_ios_compatible_mp4(webm_file, tmp_path)
+    assert exc_info.value.error_code == "DOWNLOAD_FAILED"
+    assert exc_info.value.status_code == 502
+
+    # Cancellation during ffmpeg terminates subprocess and raises DownloadCancelledError
+    terminated = False
+    cancel_evt = threading.Event()
+    cancel_evt.set()
+
+    class _RunningPopen:
+        returncode = None
+
+        def __init__(self, cmd: list[str], *args: Any, **kwargs: Any) -> None:
+            Path(cmd[-1]).write_bytes(b"partial")
+
+        def poll(self) -> int | None:
+            return None
+
+        def terminate(self) -> None:
+            nonlocal terminated
+            terminated = True
+
+        def kill(self) -> None:
+            pass
+
+        def wait(self, timeout: float | None = None) -> int:
+            return -15
+
+    monkeypatch.setattr(downloader.subprocess, "Popen", _RunningPopen)
+    with pytest.raises(downloader.DownloadCancelledError):
+        downloader._ensure_ios_compatible_mp4(webm_file, tmp_path, cancel_event=cancel_evt)
+    assert terminated is True
+    assert not (tmp_path / "video_ios.mp4").exists()
+
+
+def test_download_media_cancellation_waits_for_worker_before_releasing_semaphore(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    worker_started = threading.Event()
+    allow_worker_exit = threading.Event()
+    worker_exited = threading.Event()
+
+    def slow_blocking_worker(*args: Any, **kwargs: Any) -> downloader.DownloadedMedia:
+        cancel_ev: threading.Event = args[5]
+        worker_started.set()
+        while not cancel_ev.is_set():
+            time.sleep(0.01)
+        allow_worker_exit.wait(timeout=2.0)
+        worker_exited.set()
+        raise downloader.DownloadCancelledError("cancelled in thread")
+
+    monkeypatch.setattr(downloader, "_run_ytdlp_download", slow_blocking_worker)
+
+    async def run_cancel_race() -> None:
+        cfg = Settings(tmp_base_dir=tmp_path, max_concurrent_downloads=1, download_semaphore_timeout=0.05)
+        sem = downloader.get_download_semaphore(1)
+        task = asyncio.create_task(downloader.download_media("https://vimeo.com/1", "best", settings=cfg))
+
+        while not worker_started.is_set():
+            await asyncio.sleep(0.005)
+
+        task.cancel()
+        await asyncio.sleep(0.03)
+        # Worker has not finished yet -> semaphore MUST still be locked!
+        assert not task.done()
+        assert sem.locked() is True
+
+        allow_worker_exit.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        assert worker_exited.is_set() is True
+        assert sem.locked() is False
+        assert list(tmp_path.iterdir()) == []
+
+    asyncio.run(run_cancel_race())
+
+
+def test_extract_cache_slims_heavy_keys_and_tightened_bot_markers() -> None:
+    downloader._set_cached_extract_info(
+        "https://example.com/heavy",
+        {
+            "id": "h1",
+            "title": "Heavy Video",
+            "formats": [],
+            "automatic_captions": {"en": [{"url": "huge"}]},
+            "subtitles": {"en": []},
+            "heatmap": [{"value": 1}],
+            "chapters": [{"title": "c1"}],
+            "comments": [{"text": "spam"}],
+            "thumbnails": [{"url": "t1"}],
+            "requested_subtitles": {},
+            "storyboards": [{}],
+        },
+    )
+    cached = downloader._get_cached_extract_info("https://example.com/heavy")
+    assert cached is not None
+    assert cached["id"] == "h1"
+    for heavy_key in (
+        "automatic_captions",
+        "subtitles",
+        "heatmap",
+        "chapters",
+        "comments",
+        "thumbnails",
+        "requested_subtitles",
+        "storyboards",
+    ):
+        assert heavy_key not in cached
+
+    # Bare "cookies" or "429" inside an unrelated error must NOT trigger BOT_CHECK
+    err_generic = downloader._map_ytdlp_error(Exception("Video 429123: baking cookies tutorial failed"))
+    assert err_generic.error_code == "EXTRACTION_FAILED"
+
+    err_rate = downloader._map_ytdlp_error(Exception("HTTP Error 429: Too Many Requests"))
+    assert err_rate.error_code == "BOT_CHECK"
+
+    err_cookies = downloader._map_ytdlp_error(Exception("Sign in required. Use --cookies-from-browser"))
+    assert err_cookies.error_code == "BOT_CHECK"
+
+
+def test_ready_job_300s_ttl_and_extract_semaphore_concurrency(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from app.jobs import JobRecord
+
+    manager = JobManager(max_stored_jobs=10)
+    ready_dir = tmp_path / "ready_350s"
+    ready_dir.mkdir()
+    ready_file = ready_dir / "v.mp4"
+    ready_file.write_bytes(b"123")
+    ready_media = downloader.DownloadedMedia(
+        file_path=ready_file,
+        temp_dir=ready_dir,
+        filename="v.mp4",
+        content_type="video/mp4",
+        title="Ready",
+        platform="vimeo",
+        ext="mp4",
+        filesize=3,
+    )
+    now = time.time()
+    rec_ready = JobRecord(
+        job_id="ready_old",
+        url="https://vimeo.com/1",
+        format_id="best",
+        status="ready",
+        stage="ready",
+        media=ready_media,
+        updated_at=now - 350,
+    )
+    rec_active = JobRecord(
+        job_id="active_350s",
+        url="https://vimeo.com/2",
+        format_id="best",
+        status="downloading",
+        stage="downloading",
+        updated_at=now - 350,
+    )
+    with manager._lock:
+        manager._jobs[rec_ready.job_id] = rec_ready
+        manager._jobs[rec_active.job_id] = rec_active
+
+    removed = manager.cleanup_expired_jobs(ttl_seconds=900)
+    assert removed == 1
+    assert manager.get_status("ready_old") is None
+    assert manager.get_status("active_350s") is not None
+    assert not ready_dir.exists()
+
+    # Verify _extract_semaphore bounds concurrent _run_ytdlp_extract calls to 2
+    active_extracts = 0
+    max_concurrent_extracts = 0
+    lock = threading.Lock()
+
+    def slow_extract(url: str, settings: Settings) -> dict[str, Any]:
+        nonlocal active_extracts, max_concurrent_extracts
+        with lock:
+            active_extracts += 1
+            max_concurrent_extracts = max(max_concurrent_extracts, active_extracts)
+        time.sleep(0.05)
+        with lock:
+            active_extracts -= 1
+        return {
+            "id": url.rsplit("/", 1)[-1],
+            "title": "Concurrent",
+            "duration": 10,
+            "extractor_key": "Vimeo",
+            "formats": [],
+        }
+
+    monkeypatch.setattr(downloader, "_run_ytdlp_extract", slow_extract)
+
+    async def run_concurrent_extracts() -> None:
+        cfg = Settings(tmp_base_dir=tmp_path)
+        await asyncio.gather(
+            downloader.extract_info("https://vimeo.com/101", cfg),
+            downloader.extract_info("https://vimeo.com/102", cfg),
+            downloader.extract_info("https://vimeo.com/103", cfg),
+            downloader.extract_info("https://vimeo.com/104", cfg),
+        )
+
+    asyncio.run(run_concurrent_extracts())
+    assert max_concurrent_extracts == 2

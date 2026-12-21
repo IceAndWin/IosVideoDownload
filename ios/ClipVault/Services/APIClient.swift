@@ -178,7 +178,11 @@ final class APIClient: Sendable {
             throw ClipVaultError.invalidResponse
         }
         if http.statusCode == 404 {
-            throw ClipVaultError.notFound
+            let decoded = try? JSONDecoder().decode(APIErrorResponse.self, from: data)
+            let hasErrorCode = decoded?.errorCode.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
+            if !hasErrorCode {
+                throw ClipVaultError.notFound
+            }
         }
         guard (200...299).contains(http.statusCode) else {
             throw Self.makeServerError(from: data, statusCode: http.statusCode)
@@ -212,7 +216,11 @@ final class APIClient: Sendable {
             throw ClipVaultError.invalidResponse
         }
         if http.statusCode == 404 {
-            throw ClipVaultError.notFound
+            let decoded = try? JSONDecoder().decode(APIErrorResponse.self, from: data)
+            let hasErrorCode = decoded?.errorCode.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
+            if !hasErrorCode {
+                throw ClipVaultError.notFound
+            }
         }
         guard (200...299).contains(http.statusCode) else {
             throw Self.makeServerError(from: data, statusCode: http.statusCode)
@@ -359,7 +367,7 @@ final class APIClient: Sendable {
     static func makeServerError(
         from data: Data?,
         statusCode: Int,
-        fallbackPrefix: String = L10n.t(ru: "Ошибка сервера", en: "Server error")
+        isDownload: Bool = false
     ) -> ClipVaultError {
         let decoded = data.flatMap { try? JSONDecoder().decode(APIErrorResponse.self, from: $0) }
         let codeUpper = decoded?.errorCode?.uppercased()
@@ -376,8 +384,7 @@ final class APIClient: Sendable {
         if let decoded {
             return .serverError(detail: decoded.detail, code: decoded.errorCode)
         }
-        let codeWord = L10n.t(ru: "код", en: "code")
-        return .serverError(detail: "\(fallbackPrefix) (\(codeWord) \(statusCode)).", code: nil)
+        return .httpStatus(statusCode: statusCode, isDownload: isDownload)
     }
 }
 
@@ -585,7 +592,7 @@ private final class DownloadTaskDelegate: NSObject, URLSessionDownloadDelegate, 
         return APIClient.makeServerError(
             from: payload,
             statusCode: statusCode,
-            fallbackPrefix: L10n.t(ru: "Ошибка загрузки с сервера", en: "Server download error")
+            isDownload: true
         )
     }
 

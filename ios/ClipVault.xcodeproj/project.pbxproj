@@ -24,6 +24,9 @@
 		A100000F0000000000000001 /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100000000000000001 /* Localization.swift */; };
 		A10000100000000000000001 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000120000000000000001 /* ShareViewController.swift */; };
 		A10000110000000000000001 /* ClipVaultShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B10000110000000000000001 /* ClipVaultShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A10000120000000000000001 /* KeychainHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000140000000000000001 /* KeychainHelper.swift */; };
+		A10000130000000000000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B10000150000000000000001 /* PrivacyInfo.xcprivacy */; };
+		A10000140000000000000001 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = D20000010000000000000001 /* InfoPlist.strings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -71,6 +74,10 @@
 		B10000110000000000000001 /* ClipVaultShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ClipVaultShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000120000000000000001 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		B10000130000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B10000140000000000000001 /* KeychainHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainHelper.swift; sourceTree = "<group>"; };
+		B10000150000000000000001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		B10000160000000000000001 /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ru; path = ru.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		B10000170000000000000001 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -109,6 +116,7 @@
 				D10000040000000000000001 /* Views */,
 				B100000D0000000000000001 /* Assets.xcassets */,
 				B100000E0000000000000001 /* Info.plist */,
+				D20000010000000000000001 /* InfoPlist.strings */,
 				B100000F0000000000000001 /* PrivacyInfo.xcprivacy */,
 			);
 			path = ClipVault;
@@ -127,6 +135,7 @@
 			children = (
 				B10000030000000000000001 /* APIClient.swift */,
 				B10000050000000000000001 /* DownloadManager.swift */,
+				B10000140000000000000001 /* KeychainHelper.swift */,
 				B10000040000000000000001 /* LibraryStore.swift */,
 				B10000100000000000000001 /* Localization.swift */,
 			);
@@ -169,6 +178,7 @@
 			children = (
 				B10000120000000000000001 /* ShareViewController.swift */,
 				B10000130000000000000001 /* Info.plist */,
+				B10000150000000000000001 /* PrivacyInfo.xcprivacy */,
 			);
 			path = ClipVaultShareExtension;
 			sourceTree = "<group>";
@@ -257,6 +267,7 @@
 			files = (
 				A100000D0000000000000001 /* Assets.xcassets in Resources */,
 				A100000E0000000000000001 /* PrivacyInfo.xcprivacy in Resources */,
+				A10000140000000000000001 /* InfoPlist.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -264,6 +275,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A10000130000000000000001 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -279,6 +291,7 @@
 				A10000030000000000000001 /* APIClient.swift in Sources */,
 				A10000040000000000000001 /* LibraryStore.swift in Sources */,
 				A10000050000000000000001 /* DownloadManager.swift in Sources */,
+				A10000120000000000000001 /* KeychainHelper.swift in Sources */,
 				A100000F0000000000000001 /* Localization.swift in Sources */,
 				A10000060000000000000001 /* MainTabView.swift in Sources */,
 				A10000070000000000000001 /* HomeView.swift in Sources */,
@@ -307,6 +320,18 @@
 			targetProxy = C30000010000000000000001 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		D20000010000000000000001 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				B10000160000000000000001 /* ru */,
+				B10000170000000000000001 /* en */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
 		F20000010000000000000001 /* Debug */ = {

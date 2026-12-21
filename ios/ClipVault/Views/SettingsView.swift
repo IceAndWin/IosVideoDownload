@@ -4,7 +4,8 @@ struct SettingsView: View {
     @AppStorage("appTheme") private var appThemeRaw: String = AppTheme.system.rawValue
     @AppStorage("appLanguage") private var appLanguageRaw: String = AppLanguage.system.rawValue
     @AppStorage("backendBaseURL") private var backendBaseURL: String = APIClient.defaultBaseURL
-    @AppStorage("backendAPIKey") private var backendAPIKey: String = APIClient.defaultAPIKey
+
+    @State private var backendAPIKey: String = KeychainHelper.loadAPIKey()
 
     @EnvironmentObject private var libraryStore: LibraryStore
     @EnvironmentObject private var downloadManager: DownloadManager
@@ -193,7 +194,7 @@ struct SettingsView: View {
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
-                    } else if case .offline(let reason) = downloadManager.serverHealth {
+                    } else if let reason = downloadManager.serverHealth.offlineMessage(in: appLanguage) {
                         Text(reason)
                             .font(.caption)
                             .foregroundColor(.red)
@@ -252,6 +253,7 @@ struct SettingsView: View {
                             Button(L10n.t(ru: "Сбросить по умолчанию", en: "Reset to default", language: appLanguage)) {
                                 backendBaseURL = APIClient.defaultBaseURL
                                 backendAPIKey = APIClient.defaultAPIKey
+                                KeychainHelper.deleteAPIKey()
                                 Task {
                                     await downloadManager.checkServerHealth(baseURL: backendBaseURL)
                                 }
@@ -275,7 +277,7 @@ struct SettingsView: View {
                     HStack {
                         Spacer()
                         VStack(spacing: 4) {
-                            Text("ClipVault v1.0")
+                            Text("ClipVault v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")")
                                 .font(.footnote.weight(.semibold))
                                 .foregroundColor(.secondary)
                             Text(
@@ -334,6 +336,12 @@ struct SettingsView: View {
                 Button(L10n.t(ru: "ОК", en: "OK", language: appLanguage), role: .cancel) {}
             } message: {
                 Text(feedbackMessage ?? "")
+            }
+            .onAppear {
+                backendAPIKey = KeychainHelper.loadAPIKey()
+            }
+            .onChange(of: backendAPIKey) { newValue in
+                KeychainHelper.saveAPIKey(newValue)
             }
         }
     }

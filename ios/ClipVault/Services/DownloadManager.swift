@@ -26,8 +26,16 @@ final class DownloadManager: ObservableObject {
     @Published var activeDownloadTitle: String?
     @Published var lastCompletedItem: DownloadedItem?
 
-    @Published var errorMessage: String?
+    @Published var lastError: ClipVaultError?
     @Published var lastFailedAction: FailedAction?
+
+    var errorMessage: String? {
+        lastError?.localizedDescription
+    }
+
+    func localizedErrorMessage(in language: AppLanguage) -> String? {
+        lastError?.localizedDescription(in: language)
+    }
 
     private let apiClient: APIClient
     private let libraryStore: LibraryStore
@@ -58,7 +66,7 @@ final class DownloadManager: ObservableObject {
         urlInput = newValue
         detectedPlatform = APIClient.detectPlatform(from: newValue)
         if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            errorMessage = nil
+            lastError = nil
             lastFailedAction = nil
         }
     }
@@ -71,7 +79,7 @@ final class DownloadManager: ObservableObject {
             urlInput = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         detectedPlatform = APIClient.detectPlatform(from: urlInput)
-        errorMessage = nil
+        lastError = nil
         lastFailedAction = nil
         lastCompletedItem = nil
     }
@@ -81,7 +89,7 @@ final class DownloadManager: ObservableObject {
         detectedPlatform = nil
         extractResult = nil
         selectedFormat = nil
-        errorMessage = nil
+        lastError = nil
         lastFailedAction = nil
         lastCompletedItem = nil
     }
@@ -89,7 +97,7 @@ final class DownloadManager: ObservableObject {
     func loadRecentForReDownload(_ recent: RecentLinkItem, baseURL: String) {
         urlInput = recent.sourceURL
         detectedPlatform = recent.platform
-        errorMessage = nil
+        lastError = nil
         lastCompletedItem = nil
         Task {
             await extractVideo(baseURL: baseURL)
@@ -113,14 +121,21 @@ final class DownloadManager: ObservableObject {
         guard let cleanURL = APIClient.extractFirstURL(from: trimmed) else {
             urlInput = trimmed
             detectedPlatform = APIClient.detectPlatform(from: trimmed)
-            errorMessage = ClipVaultError.invalidVideoURL.localizedDescription
-            lastFailedAction = nil
+            if !isBusy {
+                lastError = .invalidVideoURL
+                lastFailedAction = nil
+            }
             return
         }
 
         urlInput = cleanURL
         detectedPlatform = APIClient.detectPlatform(from: cleanURL)
-        errorMessage = nil
+
+        if isBusy {
+            return
+        }
+
+        lastError = nil
         lastFailedAction = nil
         lastCompletedItem = nil
         extractResult = nil
@@ -150,7 +165,7 @@ final class DownloadManager: ObservableObject {
             let health = try await apiClient.checkHealth(baseURL: baseURL, apiKey: currentAPIKey)
             serverHealth = .online(health)
         } catch {
-            serverHealth = .offline(error.localizedDescription)
+            serverHealth = .offline(Self.asClipVaultError(error))
         }
     }
 
@@ -158,14 +173,14 @@ final class DownloadManager: ObservableObject {
 
     func extractVideo(baseURL: String) async {
         guard let cleanURL = APIClient.extractFirstURL(from: urlInput) else {
-            errorMessage = ClipVaultError.invalidVideoURL.localizedDescription
+            lastError = .invalidVideoURL
             lastFailedAction = nil
             return
         }
 
         urlInput = cleanURL
         detectedPlatform = APIClient.detectPlatform(from: cleanURL)
-        errorMessage = nil
+        lastError = nil
         lastFailedAction = nil
         lastCompletedItem = nil
         extractResult = nil
@@ -208,7 +223,7 @@ final class DownloadManager: ObservableObject {
                 // Cancelled intentionally by user
             } catch {
                 guard !Task.isCancelled, self.activeOperationID == opID else { return }
-                self.errorMessage = error.localizedDescription
+                self.lastError = Self.asClipVaultError(error)
                 self.lastFailedAction = .extract(url: cleanURL)
             }
         }
@@ -225,7 +240,7 @@ final class DownloadManager: ObservableObject {
         let opID = UUID()
         activeOperationID = opID
         activeJobBaseURL = baseURL
-        errorMessage = nil
+        lastError = nil
         lastFailedAction = nil
         lastCompletedItem = nil
         isExtracting = false
@@ -235,13 +250,15 @@ final class DownloadManager: ObservableObject {
         activeDownloadTitle = extract.title
         isServerWakingUpHint = false
 
+        let bgLease = BackgroundTaskLease()
+        bgLease.begin(name: "ClipVaultDownload")
         let wakeupTask = startColdStartTimer(for: opID)
 
         let task = Task { @MainActor [weak self] in
-            guard let self else { return }
             defer {
                 wakeupTask.cancel()
-                if self.activeOperationID == opID {
+                bgLease.end()
+                if let self, self.activeOperationID == opID {
                     self.isDownloading = false
                     self.downloadProgress = nil
                     self.downloadPhase = .preparing
@@ -251,6 +268,8 @@ final class DownloadManager: ObservableObject {
                     self.activeJobBaseURL = nil
                 }
             }
+
+            guard let self else { return }
 
             do {
                 let result = try await self.performDownloadFlow(
@@ -289,13 +308,14 @@ final class DownloadManager: ObservableObject {
                 // Cancelled intentionally by user
             } catch {
                 guard !Task.isCancelled, self.activeOperationID == opID else { return }
-                self.errorMessage = error.localizedDescription
+                self.lastError = Self.asClipVaultError(error)
                 self.lastFailedAction = .download(extract: extract, format: format)
             }
         }
 
         activeTask = task
         await task.value
+        bgLease.end()
     }
 
     private func performDownloadFlow(
@@ -392,7 +412,7 @@ final class DownloadManager: ObservableObject {
                     throw ClipVaultError.geoBlocked
                 }
                 throw ClipVaultError.serverError(
-                    detail: currentJob.detail ?? L10n.t(ru: "Не удалось скачать видео.", en: "Failed to download video."),
+                    detail: currentJob.detail ?? "",
                     code: currentJob.errorCode
                 )
             }
@@ -462,7 +482,7 @@ final class DownloadManager: ObservableObject {
 
     func quickDownload(baseURL: String) async {
         guard let cleanURL = APIClient.extractFirstURL(from: urlInput) else {
-            errorMessage = ClipVaultError.invalidVideoURL.localizedDescription
+            lastError = .invalidVideoURL
             lastFailedAction = nil
             return
         }
@@ -474,7 +494,7 @@ final class DownloadManager: ObservableObject {
         if let extract = extractResult,
            let format = selectedFormat ?? Self.pickPreferredFormat(from: extract.formats) {
             await startDownload(extract: extract, format: format, baseURL: baseURL)
-        } else if errorMessage != nil {
+        } else if lastError != nil {
             lastFailedAction = .quickDownload(url: cleanURL)
         }
     }
@@ -513,7 +533,15 @@ final class DownloadManager: ObservableObject {
     // MARK: - Helpers
 
     private var currentAPIKey: String {
-        UserDefaults.standard.string(forKey: "backendAPIKey") ?? APIClient.defaultAPIKey
+        let key = KeychainHelper.loadAPIKey()
+        return key.isEmpty ? APIClient.defaultAPIKey : key
+    }
+
+    private static func asClipVaultError(_ error: Error) -> ClipVaultError {
+        if let clipError = error as? ClipVaultError {
+            return clipError
+        }
+        return .networkError(error.localizedDescription)
     }
 
     private func cancelActiveServerJobIfNeeded() {
@@ -550,5 +578,26 @@ final class DownloadManager: ObservableObject {
             return f720
         }
         return videoFormats.first ?? formats.first
+    }
+}
+
+@MainActor
+private final class BackgroundTaskLease {
+    private var taskID: UIBackgroundTaskIdentifier = .invalid
+
+    func begin(name: String) {
+        end()
+        taskID = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            Task { @MainActor in
+                self?.end()
+            }
+        }
+    }
+
+    func end() {
+        guard taskID != .invalid else { return }
+        let id = taskID
+        taskID = .invalid
+        UIApplication.shared.endBackgroundTask(id)
     }
 }

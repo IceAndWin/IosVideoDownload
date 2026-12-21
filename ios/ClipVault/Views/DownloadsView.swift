@@ -191,7 +191,7 @@ struct DownloadsView: View {
 
                     HStack(spacing: 6) {
                         PlatformBadge(platform: item.platform, customName: item.platformName, compact: true)
-                        Text(item.qualityLabel)
+                        Text(MediaFormatting.localizedQualityLabel(item.qualityLabel, language: appLanguage))
                             .font(.caption2.weight(.semibold))
                             .foregroundColor(.secondary)
                             .padding(.horizontal, 6)

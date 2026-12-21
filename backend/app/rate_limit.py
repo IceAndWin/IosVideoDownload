@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import math
 import threading
 import time
@@ -24,13 +25,49 @@ class RateLimitExceededError(Exception):
         self.error_code = "RATE_LIMITED"
 
 
+def _parse_ip(raw: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    candidate = raw.strip()
+    if not candidate:
+        return None
+    if candidate.startswith("[") and "]" in candidate:
+        candidate = candidate[1 : candidate.index("]")]
+    try:
+        return ipaddress.ip_address(candidate)
+    except ValueError:
+        return None
+
+
+def _is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    return not (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    )
+
+
 def get_client_ip(request: Request) -> str:
-    """Extract client IP, preferring first address in X-Forwarded-For behind proxies."""
+    """Extract client IP safely using CF-Connecting-IP or rightmost X-Forwarded-For."""
+    cf_ip_raw = request.headers.get("cf-connecting-ip")
+    if cf_ip_raw:
+        cf_ip = _parse_ip(cf_ip_raw)
+        if cf_ip is not None:
+            return str(cf_ip)
+
     forwarded_for = request.headers.get("x-forwarded-for")
     if forwarded_for:
-        first_ip = forwarded_for.split(",", 1)[0].strip()
-        if first_ip:
-            return first_ip
+        valid_ips: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
+        for part in reversed(forwarded_for.split(",")):
+            parsed = _parse_ip(part)
+            if parsed is not None:
+                if _is_public_ip(parsed):
+                    return str(parsed)
+                valid_ips.append(parsed)
+        if valid_ips:
+            return str(valid_ips[0])
+
     if request.client and request.client.host:
         return request.client.host
     return "unknown"

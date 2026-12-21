@@ -74,6 +74,21 @@ enum MediaPlatform: String, Codable, CaseIterable, Identifiable, Hashable, Senda
         }
     }
 
+    func resolvedDisplayName(customName: String?, in language: AppLanguage) -> String {
+        let trimmed = customName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if self == .other {
+            if let trimmed, !trimmed.isEmpty,
+               trimmed != "Другой сайт", trimmed != "Other Site" {
+                return trimmed
+            }
+            return displayName(in: language)
+        }
+        if let trimmed, !trimmed.isEmpty {
+            return trimmed
+        }
+        return displayName(in: language)
+    }
+
     var sfSymbol: String {
         switch self {
         case .tiktok: return "music.note"
@@ -354,7 +369,7 @@ enum ServerHealthState: Equatable, Sendable {
     case checking
     case wakingUp
     case online(HealthResponse)
-    case offline(String)
+    case offline(ClipVaultError)
 
     var badgeText: String {
         badgeText(in: AppLanguage.currentSelection())
@@ -368,6 +383,13 @@ enum ServerHealthState: Equatable, Sendable {
         case .online: return L10n.t(ru: "Онлайн", en: "Online", language: language)
         case .offline: return L10n.t(ru: "Недоступен", en: "Offline", language: language)
         }
+    }
+
+    func offlineMessage(in language: AppLanguage) -> String? {
+        if case .offline(let error) = self {
+            return error.localizedDescription(in: language)
+        }
+        return nil
     }
 
     var badgeColor: Color {
@@ -394,6 +416,7 @@ enum ClipVaultError: LocalizedError, Equatable, Sendable {
     case rateLimited(detail: String? = nil)
     case geoBlocked
     case serverError(detail: String, code: String?)
+    case httpStatus(statusCode: Int, isDownload: Bool)
     case notFound
     case networkError(String)
     case timeout
@@ -448,7 +471,13 @@ enum ClipVaultError: LocalizedError, Equatable, Sendable {
                 language: language
             )
         case .serverError(let detail, let code):
-            return Self.localizedServerMessage(detail, code: code, language: language)
+            return Self.localizedServerMessage(detail: detail, code: code, in: language)
+        case .httpStatus(let statusCode, let isDownload):
+            let prefix = isDownload
+                ? L10n.t(ru: "Ошибка загрузки с сервера", en: "Server download error", language: language)
+                : L10n.t(ru: "Ошибка сервера", en: "Server error", language: language)
+            let codeWord = L10n.t(ru: "код", en: "code", language: language)
+            return "\(prefix) (\(codeWord) \(statusCode))."
         case .notFound:
             return L10n.t(
                 ru: "Задача загрузки не найдена на сервере.",
@@ -488,16 +517,85 @@ enum ClipVaultError: LocalizedError, Equatable, Sendable {
         }
     }
 
-    private static func localizedServerMessage(_ detail: String, code: String?, language: AppLanguage) -> String {
-        let upperCode = code?.uppercased()
-        if upperCode == "UNAUTHORIZED" {
-            return unauthorized(detail: detail).localizedDescription(in: language)
-        }
-        if upperCode == "RATE_LIMITED" {
-            return rateLimited(detail: detail).localizedDescription(in: language)
-        }
-        if upperCode == "GEO_BLOCKED" {
+    static func localizedServerMessage(detail: String, code: String?, in language: AppLanguage) -> String {
+        let upperCode = code?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        switch upperCode {
+        case "BOT_CHECK":
+            return L10n.t(
+                ru: "Платформа запросила проверку на бота (CAPTCHA). Попробуйте позже или выберите другое видео.",
+                en: "The platform requested bot verification (CAPTCHA). Please try again later or try another video.",
+                language: language
+            )
+        case "PRIVATE_VIDEO":
+            return L10n.t(
+                ru: "Это видео скрыто, удалено или требует авторизации на платформе.",
+                en: "This video is private, removed, or requires platform sign-in.",
+                language: language
+            )
+        case "UNSUPPORTED_URL":
+            return L10n.t(
+                ru: "Этот сайт или формат ссылки пока не поддерживается.",
+                en: "This website or link format is not supported yet.",
+                language: language
+            )
+        case "TOO_LONG":
+            return L10n.t(
+                ru: "Видео слишком длинное или превышает допустимый размер. Попробуйте качество ниже.",
+                en: "This video is too long or exceeds the size limit. Try selecting a lower quality.",
+                language: language
+            )
+        case "SERVER_BUSY":
+            return L10n.t(
+                ru: "Сервер сейчас занят другими загрузками. Подождите немного и повторите попытку.",
+                en: "The server is currently busy with other downloads. Please wait a moment and try again.",
+                language: language
+            )
+        case "INVALID_URL":
+            return L10n.t(
+                ru: "Некорректная ссылка на видео. Проверьте адрес и попробуйте снова.",
+                en: "Invalid video URL. Check the link and try again.",
+                language: language
+            )
+        case "GEO_BLOCKED":
             return geoBlocked.localizedDescription(in: language)
+        case "RATE_LIMITED":
+            return L10n.t(
+                ru: "Превышен лимит запросов к серверу (429). Пожалуйста, подождите немного и попробуйте снова.",
+                en: "Server rate limit exceeded (429). Please wait a moment and try again.",
+                language: language
+            )
+        case "UNAUTHORIZED":
+            return L10n.t(
+                ru: "Доступ к серверу отклонён (401). Проверьте API-ключ в дополнительных настройках сервера.",
+                en: "Server access denied (401). Check your API key in advanced server settings.",
+                language: language
+            )
+        case "EXTRACTION_FAILED":
+            return L10n.t(
+                ru: "Не удалось извлечь видео по этой ссылке. Проверьте, что ролик публичный и ссылка верная.",
+                en: "Could not extract video from this link. Verify the video is public and the URL is correct.",
+                language: language
+            )
+        case "DOWNLOAD_FAILED":
+            return L10n.t(
+                ru: "Не удалось скачать видео на сервере. Попробуйте ещё раз или выберите другое качество.",
+                en: "Failed to download video on the server. Please try again or choose a different quality.",
+                language: language
+            )
+        case "JOB_NOT_FOUND":
+            return L10n.t(
+                ru: "Задача загрузки не найдена на сервере или устарела.",
+                en: "Download job not found on the server or has expired.",
+                language: language
+            )
+        case "JOB_NOT_READY":
+            return L10n.t(
+                ru: "Файл ещё подготавливается на сервере. Подождите несколько секунд.",
+                en: "The file is still being prepared on the server. Please wait a few seconds.",
+                language: language
+            )
+        default:
+            break
         }
 
         let lower = detail.lowercased()
@@ -531,7 +629,15 @@ enum ClipVaultError: LocalizedError, Equatable, Sendable {
                 language: language
             )
         }
-        return detail
+        let trimmed = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return L10n.t(
+                ru: "Не удалось выполнить запрос на сервере.",
+                en: "Failed to complete server request.",
+                language: language
+            )
+        }
+        return trimmed
     }
 
     private static func matchesLanguage(_ text: String, language: AppLanguage) -> Bool {
@@ -553,6 +659,18 @@ enum ClipVaultError: LocalizedError, Equatable, Sendable {
 // MARK: - Formatting Helpers
 
 enum MediaFormatting {
+    static func localizedQualityLabel(_ raw: String, language: AppLanguage = AppLanguage.currentSelection()) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch trimmed.lowercased() {
+        case "best":
+            return L10n.t(ru: "Лучшее", en: "Best", language: language)
+        case "audio":
+            return L10n.t(ru: "Аудио", en: "Audio", language: language)
+        default:
+            return trimmed
+        }
+    }
+
     static func formatBytes(_ bytes: Int64) -> String {
         let formatter = ByteCountFormatter()
         formatter.allowedUnits = [.useKB, .useMB, .useGB]

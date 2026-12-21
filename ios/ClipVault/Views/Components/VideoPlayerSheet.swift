@@ -1,6 +1,6 @@
 import AVFoundation
 import AVKit
-import MediaPlayer
+import Combine
 import SwiftUI
 
 struct VideoPlayerSheet: View {
@@ -10,7 +10,8 @@ struct VideoPlayerSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appLanguage) private var appLanguage
-    @State private var player: AVPlayer?
+
+    @StateObject private var sessionState = PlaybackSessionState()
     @State private var isSharePresented = false
     @State private var isSavingToPhotos = false
     @State private var toastState: (icon: String, message: String, color: Color)?
@@ -21,8 +22,8 @@ struct VideoPlayerSheet: View {
             ZStack(alignment: .top) {
                 Color.black.ignoresSafeArea()
 
-                if let player {
-                    AVPlayerViewControllerWrapper(player: player)
+                if let player = sessionState.player {
+                    AVPlayerViewControllerWrapper(player: player, sessionState: sessionState)
                         .ignoresSafeArea(edges: .bottom)
                 } else {
                     VStack(spacing: 12) {
@@ -53,7 +54,7 @@ struct VideoPlayerSheet: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundColor(.white)
                             .lineLimit(1)
-                        Text("\(item.platformName) · \(item.qualityLabel) · \(item.formattedFileSize)")
+                        Text("\(item.platform.resolvedDisplayName(customName: item.platformName, in: appLanguage)) · \(MediaFormatting.localizedQualityLabel(item.qualityLabel, language: appLanguage)) · \(item.formattedFileSize)")
                             .font(.caption2)
                             .foregroundColor(.white.opacity(0.7))
                     }
@@ -115,21 +116,18 @@ struct VideoPlayerSheet: View {
             }
         }
         .onAppear {
-            configureAudioSession()
-            let playerItem = AVPlayerItem(url: fileURL)
-            playerItem.externalMetadata = buildExternalMetadata()
-            let avPlayer = AVPlayer(playerItem: playerItem)
-            avPlayer.allowsExternalPlayback = true
-            self.player = avPlayer
-            updateNowPlayingInfo()
-            avPlayer.play()
+            let artistName = (item.uploader?.isEmpty == false ? item.uploader : nil)
+                ?? item.platform.resolvedDisplayName(customName: item.platformName, in: appLanguage)
+            sessionState.startIfNeeded(
+                url: fileURL,
+                title: item.title,
+                artist: artistName,
+                isAudioOnly: item.isAudioOnly
+            )
         }
         .onDisappear {
             toastDismissTask?.cancel()
-            player?.pause()
-            player = nil
-            clearNowPlayingInfo()
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            sessionState.handleSheetDisappear()
         }
     }
 
@@ -146,10 +144,84 @@ struct VideoPlayerSheet: View {
             }
         }
     }
+}
 
-    private func configureAudioSession() {
+// MARK: - Playback & PiP Session State
+
+@MainActor
+private final class PlaybackSessionState: ObservableObject {
+    private static var activePiPSession: PlaybackSessionState?
+
+    @Published private(set) var player: AVPlayer?
+    weak var playerViewController: AVPlayerViewController?
+    private var retainedControllerForPiP: AVPlayerViewController?
+    private(set) var isPiPActive: Bool = false
+    private(set) var isSheetVisible: Bool = false
+
+    func startIfNeeded(url: URL, title: String, artist: String, isAudioOnly: Bool) {
+        isSheetVisible = true
+        guard player == nil else { return }
+
+        if let existing = Self.activePiPSession, existing !== self {
+            existing.cleanup()
+        }
+
+        configureAudioSession(isAudioOnly: isAudioOnly)
+        let playerItem = AVPlayerItem(url: url)
+        playerItem.externalMetadata = Self.buildExternalMetadata(title: title, artist: artist)
+
+        let avPlayer = AVPlayer(playerItem: playerItem)
+        avPlayer.allowsExternalPlayback = true
+        player = avPlayer
+        avPlayer.play()
+    }
+
+    func handleSheetDisappear() {
+        isSheetVisible = false
+        if isPiPActive {
+            // Preserve active player, controller, and audio session while PiP continues
+            retainedControllerForPiP = playerViewController
+            Self.activePiPSession = self
+        } else {
+            cleanup()
+        }
+    }
+
+    func handlePiPWillStart(controller: AVPlayerViewController) {
+        isPiPActive = true
+        playerViewController = controller
+        retainedControllerForPiP = controller
+        Self.activePiPSession = self
+    }
+
+    func handlePiPDidStop() {
+        isPiPActive = false
+        retainedControllerForPiP = nil
+        if Self.activePiPSession === self {
+            Self.activePiPSession = nil
+        }
+        if !isSheetVisible {
+            cleanup()
+        }
+    }
+
+    func cleanup() {
+        player?.pause()
+        player?.replaceCurrentItem(with: nil)
+        player = nil
+        playerViewController?.player = nil
+        playerViewController = nil
+        retainedControllerForPiP = nil
+        isPiPActive = false
+        if Self.activePiPSession === self {
+            Self.activePiPSession = nil
+        }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    private func configureAudioSession(isAudioOnly: Bool) {
         do {
-            let mode: AVAudioSession.Mode = item.isAudioOnly ? .default : .moviePlayback
+            let mode: AVAudioSession.Mode = isAudioOnly ? .default : .moviePlayback
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: mode)
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
@@ -157,45 +229,34 @@ struct VideoPlayerSheet: View {
         }
     }
 
-    private func buildExternalMetadata() -> [AVMetadataItem] {
+    private static func buildExternalMetadata(title: String, artist: String) -> [AVMetadataItem] {
         var items: [AVMetadataItem] = []
 
         let titleItem = AVMutableMetadataItem()
         titleItem.identifier = .commonIdentifierTitle
-        titleItem.value = item.title as NSString
+        titleItem.value = title as NSString
         titleItem.extendedLanguageTag = "und"
         items.append(titleItem)
 
-        let artistName = (item.uploader?.isEmpty == false ? item.uploader : nil) ?? item.platformName
         let artistItem = AVMutableMetadataItem()
         artistItem.identifier = .commonIdentifierArtist
-        artistItem.value = artistName as NSString
+        artistItem.value = artist as NSString
         artistItem.extendedLanguageTag = "und"
         items.append(artistItem)
 
         return items
     }
-
-    private func updateNowPlayingInfo() {
-        var info: [String: Any] = [
-            MPMediaItemPropertyTitle: item.title,
-            MPMediaItemPropertyArtist: (item.uploader?.isEmpty == false ? item.uploader : nil) ?? item.platformName,
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: 0.0,
-            MPNowPlayingInfoPropertyPlaybackRate: 1.0
-        ]
-        if let duration = item.duration, duration.isFinite, duration > 0 {
-            info[MPMediaItemPropertyPlaybackDuration] = duration
-        }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-    }
-
-    private func clearNowPlayingInfo() {
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-    }
 }
+
+// MARK: - AVPlayerViewControllerRepresentable
 
 private struct AVPlayerViewControllerWrapper: UIViewControllerRepresentable {
     let player: AVPlayer
+    let sessionState: PlaybackSessionState
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(sessionState: sessionState)
+    }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
@@ -204,12 +265,47 @@ private struct AVPlayerViewControllerWrapper: UIViewControllerRepresentable {
         controller.canStartPictureInPictureAutomaticallyFromInline = true
         controller.entersFullScreenWhenPlaybackBegins = false
         controller.updatesNowPlayingInfoCenter = true
+        controller.delegate = context.coordinator
+        sessionState.playerViewController = controller
         return controller
     }
 
     func updateUIViewController(_ uiViewController: AVPlayerViewController, context: Context) {
         if uiViewController.player !== player {
             uiViewController.player = player
+        }
+        if uiViewController.delegate !== context.coordinator {
+            uiViewController.delegate = context.coordinator
+        }
+        sessionState.playerViewController = uiViewController
+    }
+
+    final class Coordinator: NSObject, AVPlayerViewControllerDelegate {
+        private let sessionState: PlaybackSessionState
+
+        init(sessionState: PlaybackSessionState) {
+            self.sessionState = sessionState
+        }
+
+        func playerViewControllerWillStartPictureInPicture(_ playerViewController: AVPlayerViewController) {
+            Task { @MainActor [weak self] in
+                self?.sessionState.handlePiPWillStart(controller: playerViewController)
+            }
+        }
+
+        func playerViewControllerDidStopPictureInPicture(_ playerViewController: AVPlayerViewController) {
+            Task { @MainActor [weak self] in
+                self?.sessionState.handlePiPDidStop()
+            }
+        }
+
+        func playerViewController(
+            _ playerViewController: AVPlayerViewController,
+            restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
+        ) {
+            Task { @MainActor [weak self] in
+                completionHandler(self?.sessionState.isSheetVisible ?? false)
+            }
         }
     }
 }

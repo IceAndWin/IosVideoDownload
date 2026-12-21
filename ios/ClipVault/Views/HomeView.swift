@@ -29,7 +29,7 @@ struct HomeView: View {
                     supportedPlatformsStrip
                     urlInputCard
 
-                    if let error = downloadManager.errorMessage {
+                    if let error = downloadManager.localizedErrorMessage(in: appLanguage) {
                         errorBanner(error)
                     }
 
@@ -55,11 +55,9 @@ struct HomeView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 28)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(Color(.systemGroupedBackground).ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
-            .onTapGesture {
-                isInputFocused = false
-            }
             .fullScreenCover(item: $playingItem) { item in
                 VideoPlayerSheet(
                     item: item,
@@ -456,7 +454,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(L10n.t(ru: "Видео сохранено!", en: "Video saved!", language: appLanguage))
                     .font(.subheadline.weight(.semibold))
-                Text("\(item.qualityLabel) · \(item.formattedFileSize)")
+                Text("\(MediaFormatting.localizedQualityLabel(item.qualityLabel, language: appLanguage)) · \(item.formattedFileSize)")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
@@ -554,7 +552,11 @@ struct HomeView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "arrow.down.to.line")
                     if let format = downloadManager.selectedFormat ?? extract.formats.first {
-                        Text("\(L10n.t(ru: "Скачать", en: "Download", language: appLanguage)) · \(format.quality)")
+                        let qualityText = MediaFormatting.localizedQualityLabel(
+                            format.quality.isEmpty ? format.label : format.quality,
+                            language: appLanguage
+                        )
+                        Text("\(L10n.t(ru: "Скачать", en: "Download", language: appLanguage)) · \(qualityText)")
                     } else {
                         Text(L10n.t(ru: "Скачать", en: "Download", language: appLanguage))
                     }
@@ -583,8 +585,13 @@ struct HomeView: View {
                 HStack(spacing: 5) {
                     Image(systemName: format.isAudioOnly ? "music.note" : "film")
                         .font(.caption.weight(.semibold))
-                    Text(format.quality.isEmpty ? format.label : format.quality)
-                        .font(.subheadline.weight(.semibold))
+                    Text(
+                        MediaFormatting.localizedQualityLabel(
+                            format.quality.isEmpty ? format.label : format.quality,
+                            language: appLanguage
+                        )
+                    )
+                    .font(.subheadline.weight(.semibold))
                 }
                 HStack(spacing: 4) {
                     Text(format.ext.uppercased())
@@ -677,7 +684,7 @@ struct HomeView: View {
                     Image(systemName: recent.platform.sfSymbol)
                         .font(.caption2)
                         .foregroundColor(recent.platform.brandColor)
-                    Text(recent.platformName)
+                    Text(recent.platform.resolvedDisplayName(customName: recent.platformName, in: appLanguage))
                         .font(.caption2.weight(.medium))
                         .foregroundColor(.secondary)
 

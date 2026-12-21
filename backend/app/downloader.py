@@ -69,11 +69,24 @@ _YOUTUBE_CLIENT_PROFILES: tuple[tuple[dict[str, Any] | None, bool], ...] = (
 
 _download_semaphore: asyncio.Semaphore | None = None
 _semaphore_limit: int | None = None
+_extract_semaphore = asyncio.Semaphore(2)
 
 _EXTRACT_CACHE_MAX_SIZE = 50
 _EXTRACT_CACHE_TTL_SECONDS = 300.0
 _EXTRACT_CACHE: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
 _EXTRACT_CACHE_LOCK = threading.Lock()
+_HEAVY_EXTRACT_KEYS = frozenset(
+    {
+        "automatic_captions",
+        "subtitles",
+        "heatmap",
+        "chapters",
+        "comments",
+        "thumbnails",
+        "requested_subtitles",
+        "storyboards",
+    }
+)
 
 ProgressCallback = Callable[[str, float, int | None, int | None], None]
 
@@ -156,12 +169,13 @@ def _get_cached_extract_info(url: str) -> dict[str, Any] | None:
 
 
 def _set_cached_extract_info(url: str, info: dict[str, Any]) -> None:
-    """Store raw yt-dlp info dict in the bounded TTL cache."""
+    """Store slimmed raw yt-dlp info dict in the bounded TTL cache."""
     key = _normalize_cache_key(url)
+    slimmed = {k: v for k, v in info.items() if k not in _HEAVY_EXTRACT_KEYS}
     now = time.monotonic()
     with _EXTRACT_CACHE_LOCK:
         _purge_expired_cache_locked(now)
-        _EXTRACT_CACHE[key] = (now, info)
+        _EXTRACT_CACHE[key] = (now, slimmed)
         _EXTRACT_CACHE.move_to_end(key)
         while len(_EXTRACT_CACHE) > _EXTRACT_CACHE_MAX_SIZE:
             _EXTRACT_CACHE.popitem(last=False)
@@ -242,10 +256,13 @@ def _map_ytdlp_error(exc: Exception, *, is_download: bool = False) -> MediaError
         "confirm you’re not a bot",
         "confirm you're not a bot",
         "captcha",
-        "429",
+        "http error 429",
+        "error 429",
         "too many requests",
         "sign in to confirm",
-        "cookies",
+        "use --cookies",
+        "cookies-from-browser",
+        "cookies are needed",
         "rate-limit",
         "rate limit",
     )
@@ -528,11 +545,24 @@ def _run_ytdlp_extract(url: str, settings: Settings) -> dict[str, Any]:
     raise best_error[0] from best_error[1]
 
 
+async def _extract_info_guarded(url: str, cfg: Settings) -> tuple[dict[str, Any], bool]:
+    """Fetch extract info from cache or yt-dlp under _extract_semaphore."""
+    cached_info = _get_cached_extract_info(url)
+    if cached_info is not None:
+        return cached_info, True
+
+    async with _extract_semaphore:
+        cached_info = _get_cached_extract_info(url)
+        if cached_info is not None:
+            return cached_info, True
+        info = await asyncio.to_thread(_run_ytdlp_extract, url, cfg)
+        return info, False
+
+
 async def extract_info(url: str, settings: Settings | None = None) -> ExtractResponse:
     """Extract normalized video metadata and curated formats for the given URL."""
     cfg = settings or get_settings()
-    cached_info = _get_cached_extract_info(url)
-    info = cached_info if cached_info is not None else await asyncio.to_thread(_run_ytdlp_extract, url, cfg)
+    info, from_cache = await _extract_info_guarded(url, cfg)
 
     duration = _check_duration(info, cfg)
     platform_id, platform_name = detect_platform(url, info.get("extractor_key") or info.get("extractor"))
@@ -543,7 +573,7 @@ async def extract_info(url: str, settings: Settings | None = None) -> ExtractRes
     thumbnail_url = info.get("thumbnail")
     formats = build_curated_formats(info, duration)
 
-    if cached_info is None:
+    if not from_cache:
         _set_cached_extract_info(url, info)
 
     return ExtractResponse(
@@ -702,10 +732,7 @@ def _select_direct_mp4_format(
 
     if format_id == "best":
         prog_res = _effective_resolution(chosen)
-        allow_best = (
-            (prog_res >= max_available_res and (prog_res > 0 or not has_dash_video_only))
-            or (prog_res >= 720 and max_available_res <= 1080)
-        )
+        allow_best = prog_res >= max_available_res and (prog_res > 0 or not has_dash_video_only)
         if not allow_best:
             return None
 
@@ -728,9 +755,10 @@ async def resolve_direct_mp4_stream(
     if info is None:
         if not extract_if_missing:
             return None
-        info = await asyncio.to_thread(_run_ytdlp_extract, url, cfg)
+        info, from_cache = await _extract_info_guarded(url, cfg)
         _check_duration(info, cfg)
-        _set_cached_extract_info(url, info)
+        if not from_cache:
+            _set_cached_extract_info(url, info)
     else:
         _check_duration(info, cfg)
 
@@ -839,7 +867,23 @@ def _mp4_has_faststart(file_path: Path) -> bool:
     return False
 
 
-def _ensure_ios_compatible_mp4(file_path: Path, temp_dir: Path) -> Path:
+def _terminate_process(proc: subprocess.Popen[Any]) -> None:
+    """Terminate a subprocess gracefully, escalating to SIGKILL after 2s."""
+    try:
+        proc.terminate()
+        proc.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+    except OSError:
+        pass
+
+
+def _ensure_ios_compatible_mp4(
+    file_path: Path,
+    temp_dir: Path,
+    cancel_event: threading.Event | None = None,
+) -> Path:
     """Guarantee iOS-native H.264/HEVC + AAC MP4 with +faststart within low RAM limits."""
     if not is_ffmpeg_available():
         return file_path
@@ -851,6 +895,7 @@ def _ensure_ios_compatible_mp4(file_path: Path, temp_dir: Path) -> Path:
     is_hevc = vcodec in {"hevc", "h265"}
     video_ok = is_h264 or is_hevc
     audio_ok = acodec in (None, "aac")
+    is_ios_compatible = is_mp4 and video_ok and audio_ok
 
     # H.264 + AAC MP4 with faststart needs zero ffmpeg processing
     if is_mp4 and is_h264 and audio_ok and _mp4_has_faststart(file_path):
@@ -916,25 +961,57 @@ def _ensure_ios_compatible_mp4(file_path: Path, temp_dir: Path) -> Path:
         ]
 
     try:
-        subprocess.run(
+        proc = subprocess.Popen(
             cmd,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            timeout=300,
-            check=True,
         )
-    except subprocess.SubprocessError:
-        if target_path.exists():
-            target_path.unlink(missing_ok=True)
+    except OSError as exc:
+        target_path.unlink(missing_ok=True)
+        if not is_ios_compatible:
+            raise MediaError(
+                "DOWNLOAD_FAILED",
+                "Не удалось конвертировать видео в совместимый формат MP4.",
+                status_code=502,
+            ) from exc
         return file_path
 
-    if target_path.exists() and target_path.stat().st_size > 0:
-        if file_path.exists() and file_path != target_path:
-            file_path.unlink(missing_ok=True)
-        return target_path
+    deadline = time.monotonic() + 300.0
+    while proc.poll() is None:
+        if cancel_event is not None and cancel_event.is_set():
+            _terminate_process(proc)
+            target_path.unlink(missing_ok=True)
+            raise DownloadCancelledError("Download cancelled.")
+        if time.monotonic() >= deadline:
+            _terminate_process(proc)
+            target_path.unlink(missing_ok=True)
+            if not is_ios_compatible:
+                raise MediaError(
+                    "DOWNLOAD_FAILED",
+                    "Не удалось конвертировать видео в совместимый формат MP4.",
+                    status_code=502,
+                )
+            return file_path
+        time.sleep(0.2)
 
-    return file_path
+    if cancel_event is not None and cancel_event.is_set():
+        target_path.unlink(missing_ok=True)
+        raise DownloadCancelledError("Download cancelled.")
+
+    if proc.returncode != 0 or not target_path.exists() or target_path.stat().st_size == 0:
+        target_path.unlink(missing_ok=True)
+        if not is_ios_compatible:
+            raise MediaError(
+                "DOWNLOAD_FAILED",
+                "Не удалось конвертировать видео в совместимый формат MP4.",
+                status_code=502,
+            )
+        return file_path
+
+    if file_path.exists() and file_path != target_path:
+        file_path.unlink(missing_ok=True)
+    return target_path
 
 
 def _find_downloaded_file(temp_dir: Path) -> Path:
@@ -1041,36 +1118,30 @@ def _build_download_opts(
             opts["format"] = "ba[ext=m4a]/ba/b"
     else:
         height_caps = {"best_1080": 1080, "best_720": 720, "best_480": 480}
+        h = height_caps.get(format_id, 1080)
         if ffmpeg_ok:
-            if format_id in height_caps:
-                h = height_caps[format_id]
-                opts["format"] = (
-                    f"bv*[vcodec^=avc1][height<={h}]+ba[acodec^=mp4a]/"
-                    f"bv*[vcodec~='^(hvc1|hev1|hevc)'][height<={h}]+ba[acodec^=mp4a]/"
-                    f"b[ext=mp4][vcodec^=avc1][height<={h}]/"
-                    f"b[ext=mp4][height<={h}]/"
-                    f"bv*[height<={h}]+ba/b[height<={h}]/b"
-                )
-            else:
-                opts["format"] = (
-                    "bv*[vcodec^=avc1][height<=1080]+ba[acodec^=mp4a]/"
-                    "bv*[vcodec~='^(hvc1|hev1|hevc)'][height<=1080]+ba[acodec^=mp4a]/"
-                    "b[ext=mp4][vcodec^=avc1]/"
-                    "b[ext=mp4]/"
-                    "bv*[height<=1080]+ba/b[height<=1080]/b"
-                )
+            opts["format"] = (
+                f"bv*[vcodec^=avc1][height<={h}]+ba[acodec^=mp4a]/"
+                f"bv*[vcodec^=avc1][width<={h}]+ba[acodec^=mp4a]/"
+                f"bv*[vcodec~='^(hvc1|hev1|hevc)'][height<={h}]+ba[acodec^=mp4a]/"
+                f"bv*[vcodec~='^(hvc1|hev1|hevc)'][width<={h}]+ba[acodec^=mp4a]/"
+                f"b[ext=mp4][vcodec^=avc1][height<={h}]/"
+                f"b[ext=mp4][vcodec^=avc1][width<={h}]/"
+                f"b[ext=mp4][height<={h}]/"
+                f"b[ext=mp4][width<={h}]/"
+                f"bv*[height<={h}]+ba/bv*[width<={h}]+ba/b[height<={h}]/b[width<={h}]/b"
+            )
             opts["merge_output_format"] = "mp4"
             opts["postprocessor_args"] = {"ffmpeg": ["-threads", "1", "-movflags", "+faststart"]}
         else:
             # Progressive single-stream fallback when ffmpeg is unavailable locally
-            if format_id in height_caps:
-                h = height_caps[format_id]
-                opts["format"] = (
-                    f"b[ext=mp4][vcodec^=avc1][height<={h}]/"
-                    f"b[ext=mp4][height<={h}]/b[height<={h}]/b"
-                )
-            else:
-                opts["format"] = "b[ext=mp4][vcodec^=avc1]/b[ext=mp4]/b"
+            opts["format"] = (
+                f"b[ext=mp4][vcodec^=avc1][height<={h}]/"
+                f"b[ext=mp4][vcodec^=avc1][width<={h}]/"
+                f"b[ext=mp4][height<={h}]/"
+                f"b[ext=mp4][width<={h}]/"
+                f"b[height<={h}]/b[width<={h}]/b"
+            )
 
     return opts
 
@@ -1132,7 +1203,7 @@ def _run_ytdlp_download(
     if format_id != "audio_mp3":
         if progress_callback is not None and is_ffmpeg_available():
             progress_callback("merging", 99.0, None, None)
-        final_path = _ensure_ios_compatible_mp4(final_path, temp_dir)
+        final_path = _ensure_ios_compatible_mp4(final_path, temp_dir, cancel_event=cancel_event)
 
     if cancel_event is not None and cancel_event.is_set():
         raise DownloadCancelledError("Download cancelled.")
@@ -1199,18 +1270,37 @@ async def download_media(
     temp_dir = cfg.tmp_base_dir / uuid.uuid4().hex
     temp_dir.mkdir(parents=True, exist_ok=True)
 
-    try:
-        return await asyncio.to_thread(
+    effective_cancel_event = cancel_event or threading.Event()
+    worker_task = asyncio.create_task(
+        asyncio.to_thread(
             _run_ytdlp_download,
             url,
             format_id,
             temp_dir,
             cfg,
             progress_callback,
-            cancel_event,
+            effective_cancel_event,
         )
+    )
+    cancelled_exc: asyncio.CancelledError | None = None
+    try:
+        while True:
+            try:
+                result = await asyncio.shield(worker_task)
+                if cancelled_exc is not None:
+                    raise cancelled_exc
+                return result
+            except asyncio.CancelledError as exc:
+                if worker_task.done():
+                    raise
+                cancelled_exc = exc
+                effective_cancel_event.set()
     except BaseException:
+        if worker_task.done() and not worker_task.cancelled():
+            worker_task.exception()
         shutil.rmtree(temp_dir, ignore_errors=True)
+        if cancelled_exc is not None:
+            raise cancelled_exc
         raise
     finally:
         semaphore.release()

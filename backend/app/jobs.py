@@ -19,7 +19,7 @@ from app.downloader import (
 )
 from app.schemas import ErrorCode, JobMode, JobStage, JobStatus, JobStatusResponse
 
-MAX_STORED_JOBS = 50
+MAX_STORED_JOBS = 10
 
 _TERMINAL_JOB_STATUSES = frozenset({"ready", "failed", "cancelled"})
 
@@ -91,9 +91,11 @@ class JobManager:
     def _cleanup_evicted_records(records: list[JobRecord]) -> None:
         for record in records:
             record.cancel_event.set()
-            if record.task is not None and not record.task.done():
+            task_running = record.task is not None and not record.task.done()
+            if task_running:
+                assert record.task is not None
                 record.task.cancel()
-            if record.media is not None:
+            elif record.media is not None and not record.streaming:
                 shutil.rmtree(record.media.temp_dir, ignore_errors=True)
                 record.media = None
 
@@ -215,6 +217,8 @@ class JobManager:
             record = self._jobs.get(job_id)
             if record is None:
                 return "not_found", None
+            if record.streaming:
+                return "in_progress", None
             if record.status != "ready" or record.media is None:
                 return "not_ready", None
             if not record.media.file_path.exists():
@@ -235,13 +239,16 @@ class JobManager:
             record.status = "cancelled"
             record.stage = "cancelled"
             record.cancel_event.set()
-            media_ref = record.media
-            record.media = None
             task = record.task
+            task_running = task is not None and not task.done()
+            is_streaming = record.streaming
+            media_ref = None if (task_running or is_streaming) else record.media
+            if media_ref is not None:
+                record.media = None
 
-        if task is not None and not task.done():
+        if task_running and task is not None:
             task.cancel()
-        if media_ref is not None:
+        elif media_ref is not None:
             shutil.rmtree(media_ref.temp_dir, ignore_errors=True)
         return True
 
@@ -252,7 +259,10 @@ class JobManager:
             for job_id, record in list(self._jobs.items()):
                 if record.streaming:
                     continue
-                if (now - record.updated_at) >= ttl_seconds:
+                effective_ttl = (
+                    min(ttl_seconds, 300) if record.status == "ready" else ttl_seconds
+                )
+                if (now - record.updated_at) >= effective_ttl:
                     expired.append(self._jobs.pop(job_id))
 
         self._cleanup_evicted_records(expired)

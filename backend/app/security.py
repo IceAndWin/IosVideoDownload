@@ -162,13 +162,23 @@ async def resolve_safe_redirects(
         for _ in range(max_hops):
             try:
                 response = await client.head(current_url)
+                if response.status_code in (405, 501):
+                    async with client.stream(
+                        "GET",
+                        current_url,
+                        headers={"Range": "bytes=0-0"},
+                    ) as get_response:
+                        status_code = get_response.status_code
+                        location = get_response.headers.get("location")
+                else:
+                    status_code = response.status_code
+                    location = response.headers.get("location")
             except httpx.HTTPError:
                 return current_url
 
-            if response.status_code not in _REDIRECT_STATUSES:
+            if status_code not in _REDIRECT_STATUSES:
                 return current_url
 
-            location = response.headers.get("location")
             if not location:
                 return current_url
 

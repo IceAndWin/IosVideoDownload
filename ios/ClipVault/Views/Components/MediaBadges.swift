@@ -11,7 +11,7 @@ struct PlatformBadge: View {
         HStack(spacing: 4) {
             Image(systemName: platform.sfSymbol)
                 .font(compact ? .caption2.weight(.semibold) : .caption.weight(.semibold))
-            Text(customName ?? platform.displayName(in: appLanguage))
+            Text(platform.resolvedDisplayName(customName: customName, in: appLanguage))
                 .font(compact ? .caption2.weight(.semibold) : .caption.weight(.semibold))
                 .lineLimit(1)
         }

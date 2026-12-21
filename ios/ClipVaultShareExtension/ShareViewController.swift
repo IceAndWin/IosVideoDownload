@@ -10,9 +10,14 @@ final class ShareViewController: UIViewController {
     private let activityIndicator = UIActivityIndicatorView(style: .medium)
     private let titleLabel = UILabel()
     private let subtitleLabel = UILabel()
+    private let linkContainer = UIView()
+    private let linkLabel = UILabel()
+    private let buttonsStack = UIStackView()
+    private let copyButton = UIButton(type: .system)
     private let closeButton = UIButton(type: .system)
 
     private var hasAppeared = false
+    private var pendingSourceURLString: String?
     private var pendingDeepLinkURL: URL?
     private var extractionCompleted = false
     private var didFinishRequest = false
@@ -46,9 +51,9 @@ final class ShareViewController: UIViewController {
         NSLayoutConstraint.activate([
             cardView.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             cardView.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            cardView.widthAnchor.constraint(lessThanOrEqualToConstant: 300),
-            cardView.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 32),
-            cardView.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -32)
+            cardView.widthAnchor.constraint(lessThanOrEqualToConstant: 310),
+            cardView.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 28),
+            cardView.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -28)
         ])
 
         stackView.axis = .vertical
@@ -60,8 +65,8 @@ final class ShareViewController: UIViewController {
         NSLayoutConstraint.activate([
             stackView.topAnchor.constraint(equalTo: cardView.contentView.topAnchor, constant: 24),
             stackView.bottomAnchor.constraint(equalTo: cardView.contentView.bottomAnchor, constant: -22),
-            stackView.leadingAnchor.constraint(equalTo: cardView.contentView.leadingAnchor, constant: 24),
-            stackView.trailingAnchor.constraint(equalTo: cardView.contentView.trailingAnchor, constant: -24)
+            stackView.leadingAnchor.constraint(equalTo: cardView.contentView.leadingAnchor, constant: 22),
+            stackView.trailingAnchor.constraint(equalTo: cardView.contentView.trailingAnchor, constant: -22)
         ])
 
         iconContainer.translatesAutoresizingMaskIntoConstraints = false
@@ -95,18 +100,66 @@ final class ShareViewController: UIViewController {
         subtitleLabel.numberOfLines = 0
         subtitleLabel.text = isRussianLocale ? "Передаём ссылку для загрузки" : "Passing video link for download"
 
+        linkContainer.translatesAutoresizingMaskIntoConstraints = false
+        linkContainer.backgroundColor = UIColor.secondarySystemFill
+        linkContainer.layer.cornerRadius = 10
+        linkContainer.isHidden = true
+
+        linkLabel.translatesAutoresizingMaskIntoConstraints = false
+        linkLabel.font = .preferredFont(forTextStyle: .caption1)
+        linkLabel.textColor = .secondaryLabel
+        linkLabel.textAlignment = .center
+        linkLabel.numberOfLines = 2
+        linkLabel.lineBreakMode = .byTruncatingMiddle
+        linkContainer.addSubview(linkLabel)
+
+        NSLayoutConstraint.activate([
+            linkLabel.topAnchor.constraint(equalTo: linkContainer.topAnchor, constant: 8),
+            linkLabel.bottomAnchor.constraint(equalTo: linkContainer.bottomAnchor, constant: -8),
+            linkLabel.leadingAnchor.constraint(equalTo: linkContainer.leadingAnchor, constant: 10),
+            linkLabel.trailingAnchor.constraint(equalTo: linkContainer.trailingAnchor, constant: -10)
+        ])
+
         activityIndicator.startAnimating()
 
-        closeButton.setTitle(isRussianLocale ? "Закрыть" : "Close", for: .normal)
-        closeButton.titleLabel?.font = .preferredFont(forTextStyle: .headline)
+        buttonsStack.axis = .vertical
+        buttonsStack.spacing = 8
+        buttonsStack.alignment = .fill
+        buttonsStack.translatesAutoresizingMaskIntoConstraints = false
+        buttonsStack.isHidden = true
+
+        copyButton.configuration = Self.makeButtonConfiguration(
+            title: isRussianLocale ? "Скопировать ссылку" : "Copy Link",
+            backgroundColor: .systemIndigo,
+            foregroundColor: .white,
+            font: .preferredFont(forTextStyle: .headline)
+        )
+        copyButton.isHidden = true
+        copyButton.addTarget(self, action: #selector(didTapCopyLink), for: .touchUpInside)
+
+        closeButton.configuration = Self.makeButtonConfiguration(
+            title: isRussianLocale ? "Закрыть" : "Close",
+            backgroundColor: .secondarySystemFill,
+            foregroundColor: .label,
+            font: .preferredFont(forTextStyle: .subheadline)
+        )
         closeButton.isHidden = true
         closeButton.addTarget(self, action: #selector(didTapClose), for: .touchUpInside)
+
+        buttonsStack.addArrangedSubview(copyButton)
+        buttonsStack.addArrangedSubview(closeButton)
 
         stackView.addArrangedSubview(iconContainer)
         stackView.addArrangedSubview(titleLabel)
         stackView.addArrangedSubview(subtitleLabel)
+        stackView.addArrangedSubview(linkContainer)
         stackView.addArrangedSubview(activityIndicator)
-        stackView.addArrangedSubview(closeButton)
+        stackView.addArrangedSubview(buttonsStack)
+
+        NSLayoutConstraint.activate([
+            linkContainer.widthAnchor.constraint(equalTo: stackView.widthAnchor),
+            buttonsStack.widthAnchor.constraint(equalTo: stackView.widthAnchor)
+        ])
     }
 
     // MARK: - Share Item Extraction
@@ -121,6 +174,8 @@ final class ShareViewController: UIViewController {
         let textType = UTType.plainText.identifier
 
         var providers: [(provider: NSItemProvider, typeIdentifier: String)] = []
+        var fallbackTexts: [String] = []
+
         for item in items {
             for provider in item.attachments ?? [] {
                 if provider.hasItemConformingToTypeIdentifier(urlType) {
@@ -134,22 +189,31 @@ final class ShareViewController: UIViewController {
                     providers.append((provider, textType))
                 }
             }
+            if let contentText = item.attributedContentText?.string,
+               !contentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                fallbackTexts.append(contentText)
+            }
+            if let titleText = item.attributedTitle?.string,
+               !titleText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                fallbackTexts.append(titleText)
+            }
         }
 
         guard !providers.isEmpty else {
-            finishExtraction(with: nil)
+            finishExtraction(with: Self.extractFirstHTTPURL(fromCandidates: fallbackTexts))
             return
         }
 
-        loadNextProvider(from: providers, index: 0)
+        loadNextProvider(from: providers, index: 0, fallbackTexts: fallbackTexts)
     }
 
     private func loadNextProvider(
         from providers: [(provider: NSItemProvider, typeIdentifier: String)],
-        index: Int
+        index: Int,
+        fallbackTexts: [String]
     ) {
         guard index < providers.count else {
-            finishExtraction(with: nil)
+            finishExtraction(with: Self.extractFirstHTTPURL(fromCandidates: fallbackTexts))
             return
         }
 
@@ -161,7 +225,7 @@ final class ShareViewController: UIViewController {
                 if let extracted {
                     self.finishExtraction(with: extracted)
                 } else {
-                    self.loadNextProvider(from: providers, index: index + 1)
+                    self.loadNextProvider(from: providers, index: index + 1, fallbackTexts: fallbackTexts)
                 }
             }
         }
@@ -170,8 +234,10 @@ final class ShareViewController: UIViewController {
     private func finishExtraction(with urlString: String?) {
         extractionCompleted = true
         if let urlString, let deepLink = Self.buildDeepLinkURL(for: urlString) {
+            pendingSourceURLString = urlString
             pendingDeepLinkURL = deepLink
         } else {
+            pendingSourceURLString = nil
             pendingDeepLinkURL = nil
         }
         attemptHandoffIfReady()
@@ -207,16 +273,13 @@ final class ShareViewController: UIViewController {
                 let openFunc = unsafeBitCast(imp, to: OpenURLFunc.self)
                 openFunc(current, selector, url as NSURL, [:] as NSDictionary) { [weak self] success in
                     DispatchQueue.main.async {
+                        guard let self else { return }
                         if success {
-                            self?.completeExtensionRequest()
+                            self.completeExtensionRequest()
                         } else {
-                            self?.showOpenFailedFallback()
+                            self.showOpenFailedFallback()
                         }
                     }
-                }
-
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
-                    self?.completeExtensionRequest()
                 }
                 return
             }
@@ -235,8 +298,12 @@ final class ShareViewController: UIViewController {
     // MARK: - Fallback UI
 
     private func showNoURLFallback() {
+        guard !didFinishRequest else { return }
         activityIndicator.stopAnimating()
         activityIndicator.isHidden = true
+        linkContainer.isHidden = true
+        buttonsStack.isHidden = false
+        copyButton.isHidden = true
         closeButton.isHidden = false
 
         let config = UIImage.SymbolConfiguration(pointSize: 24, weight: .semibold)
@@ -254,17 +321,75 @@ final class ShareViewController: UIViewController {
         guard !didFinishRequest else { return }
         activityIndicator.stopAnimating()
         activityIndicator.isHidden = true
+
+        buttonsStack.isHidden = false
         closeButton.isHidden = false
 
-        let config = UIImage.SymbolConfiguration(pointSize: 24, weight: .semibold)
-        iconImageView.image = UIImage(systemName: "exclamationmark.triangle.fill", withConfiguration: config)
-        iconImageView.tintColor = .systemRed
-        iconContainer.backgroundColor = UIColor.systemRed.withAlphaComponent(0.16)
+        if let urlString = pendingSourceURLString {
+            linkLabel.text = urlString
+            linkContainer.isHidden = false
+            copyButton.isHidden = false
+        } else {
+            linkContainer.isHidden = true
+            copyButton.isHidden = true
+        }
 
-        titleLabel.text = isRussianLocale ? "Не удалось открыть ClipVault" : "Couldn't open ClipVault"
+        let config = UIImage.SymbolConfiguration(pointSize: 24, weight: .semibold)
+        iconImageView.image = UIImage(systemName: "doc.on.clipboard.fill", withConfiguration: config)
+        iconImageView.tintColor = .systemIndigo
+        iconContainer.backgroundColor = UIColor.systemIndigo.withAlphaComponent(0.16)
+
+        titleLabel.text = isRussianLocale ? "Откройте ClipVault" : "Open ClipVault"
         subtitleLabel.text = isRussianLocale
-            ? "Откройте приложение ClipVault вручную и вставьте ссылку из буфера обмена."
-            : "Open the ClipVault app manually and paste the link."
+            ? "Скопируйте ссылку и вставьте её в приложении ClipVault для скачивания."
+            : "Copy the link and paste it into ClipVault to download."
+    }
+
+    @objc private func didTapCopyLink() {
+        guard let urlString = pendingSourceURLString else {
+            completeExtensionRequest()
+            return
+        }
+
+        UIPasteboard.general.string = urlString
+        copyButton.isEnabled = false
+        closeButton.isEnabled = false
+
+        let config = UIImage.SymbolConfiguration(pointSize: 24, weight: .semibold)
+        iconImageView.image = UIImage(systemName: "checkmark.circle.fill", withConfiguration: config)
+        iconImageView.tintColor = .systemGreen
+        iconContainer.backgroundColor = UIColor.systemGreen.withAlphaComponent(0.16)
+
+        copyButton.configuration = Self.makeButtonConfiguration(
+            title: isRussianLocale ? "Скопировано!" : "Copied!",
+            backgroundColor: .systemGreen,
+            foregroundColor: .white,
+            font: .preferredFont(forTextStyle: .headline)
+        )
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            self?.completeExtensionRequest()
+        }
+    }
+
+    private static func makeButtonConfiguration(
+        title: String,
+        backgroundColor: UIColor,
+        foregroundColor: UIColor,
+        font: UIFont
+    ) -> UIButton.Configuration {
+        var config = UIButton.Configuration.filled()
+        config.title = title
+        config.baseBackgroundColor = backgroundColor
+        config.baseForegroundColor = foregroundColor
+        config.cornerStyle = .large
+        config.contentInsets = NSDirectionalEdgeInsets(top: 11, leading: 16, bottom: 11, trailing: 16)
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var outgoing = incoming
+            outgoing.font = font
+            return outgoing
+        }
+        return config
     }
 
     @objc private func didTapClose() {
@@ -287,12 +412,29 @@ final class ShareViewController: UIViewController {
         return components.url
     }
 
+    nonisolated private static func extractFirstHTTPURL(fromCandidates candidates: [String]) -> String? {
+        for candidate in candidates {
+            if let found = extractFirstHTTPURL(from: candidate) {
+                return found
+            }
+        }
+        return nil
+    }
+
     nonisolated private static func extractURLString(from item: NSSecureCoding?) -> String? {
         if let url = item as? URL {
+            if url.isFileURL, let data = try? Data(contentsOf: url) {
+                return extractURLString(fromData: data)
+            }
             return validateHTTPURL(url.absoluteString)
         }
-        if let nsURL = item as? NSURL, let abs = nsURL.absoluteString {
-            return validateHTTPURL(abs)
+        if let nsURL = item as? NSURL, let url = nsURL as URL? {
+            if url.isFileURL, let data = try? Data(contentsOf: url) {
+                return extractURLString(fromData: data)
+            }
+            if let abs = nsURL.absoluteString {
+                return validateHTTPURL(abs)
+            }
         }
         if let text = item as? String {
             return extractFirstHTTPURL(from: text)
@@ -300,8 +442,48 @@ final class ShareViewController: UIViewController {
         if let attr = item as? NSAttributedString {
             return extractFirstHTTPURL(from: attr.string)
         }
-        if let data = item as? Data, let text = String(data: data, encoding: .utf8) {
-            return extractFirstHTTPURL(from: text)
+        if let data = item as? Data {
+            return extractURLString(fromData: data)
+        }
+        return nil
+    }
+
+    nonisolated private static func extractURLString(fromData data: Data) -> String? {
+        if let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+           let plistURL = extractURLFromPropertyList(plist) {
+            return plistURL
+        }
+        if let text = String(data: data, encoding: .utf8),
+           let utf8URL = extractFirstHTTPURL(from: text) {
+            return utf8URL
+        }
+        if let text = String(data: data, encoding: .utf16),
+           let utf16URL = extractFirstHTTPURL(from: text) {
+            return utf16URL
+        }
+        return nil
+    }
+
+    nonisolated private static func extractURLFromPropertyList(_ plist: Any) -> String? {
+        if let string = plist as? String {
+            return validateHTTPURL(string)
+        }
+        if let url = plist as? URL {
+            return validateHTTPURL(url.absoluteString)
+        }
+        if let array = plist as? [Any] {
+            for element in array {
+                if let found = extractURLFromPropertyList(element) {
+                    return found
+                }
+            }
+        }
+        if let dict = plist as? [AnyHashable: Any] {
+            for (_, value) in dict {
+                if let found = extractURLFromPropertyList(value) {
+                    return found
+                }
+            }
         }
         return nil
     }
