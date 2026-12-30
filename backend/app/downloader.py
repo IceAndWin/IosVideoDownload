@@ -60,14 +60,30 @@ _DOMAIN_PLATFORM_MAP: tuple[tuple[tuple[str, ...], PlatformId], ...] = (
     (("facebook.com", "fb.watch", "fb.com"), "facebook"),
 )
 
+_YTDLP_LOG = logging.getLogger("uvicorn.error")
+
+
+class _YtDlpLogger:
+    """Capture yt-dlp warnings/errors in server logs without noisy debug spam."""
+
+    def debug(self, msg: str) -> None:
+        return
+
+    def warning(self, msg: str) -> None:
+        _YTDLP_LOG.warning("yt-dlp: %s", msg)
+
+    def error(self, msg: str) -> None:
+        _YTDLP_LOG.error("yt-dlp: %s", msg)
+
+
 _YOUTUBE_CLIENT_PROFILES: tuple[tuple[dict[str, Any] | None, bool], ...] = (
     (None, True),
     ({"youtube": {"player_client": ["tv_embedded", "web"]}}, True),
-    ({"youtube": {"player_client": ["android_vr"]}}, False),
+    ({"youtube": {"player_client": ["visionos", "android_vr"]}}, False),
 )
 
 _YOUTUBE_NO_COOKIES_PROFILES: tuple[tuple[dict[str, Any] | None, bool], ...] = (
-    ({"youtube": {"player_client": ["android_vr", "visionos"]}}, False),
+    ({"youtube": {"player_client": ["visionos", "android_vr"]}}, False),
     (None, False),
 )
 
@@ -526,10 +542,12 @@ def _run_ytdlp_extract(url: str, settings: Settings) -> dict[str, Any]:
         for profile, use_cookies in profiles:
             ydl_opts: dict[str, Any] = {
                 "quiet": True,
-                "no_warnings": True,
+                "no_warnings": False,
+                "logger": _YtDlpLogger(),
                 "noplaylist": True,
                 "skip_download": True,
                 "socket_timeout": 20,
+                "source_address": "0.0.0.0",
             }
             if cookie_file and use_cookies:
                 ydl_opts["cookiefile"] = cookie_file
@@ -1072,12 +1090,14 @@ def _build_download_opts(
     opts: dict[str, Any] = {
         "outtmpl": str(temp_dir / "%(id)s.%(ext)s"),
         "quiet": True,
-        "no_warnings": True,
+        "no_warnings": False,
+        "logger": _YtDlpLogger(),
         "noplaylist": True,
         "restrictfilenames": True,
         "max_filesize": settings.max_filesize_bytes,
         "match_filter": _duration_match_filter,
         "socket_timeout": 30,
+        "source_address": "0.0.0.0",
         "retries": 2,
         "concurrent_fragment_downloads": 1,
     }
