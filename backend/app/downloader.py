@@ -63,22 +63,42 @@ _DOMAIN_PLATFORM_MAP: tuple[tuple[tuple[str, ...], PlatformId], ...] = (
 _YTDLP_LOG = logging.getLogger("uvicorn.error")
 
 
+def _get_chrome_impersonate_target() -> Any | None:
+    """Return yt-dlp Chrome ImpersonateTarget if curl_cffi is installed in runtime."""
+    try:
+        import curl_cffi  # noqa: F401
+        from yt_dlp.networking.impersonate import ImpersonateTarget
+
+        return ImpersonateTarget.from_str("chrome")
+    except Exception:
+        return None
+
+
 class _YtDlpLogger:
-    """Capture yt-dlp warnings/errors in server logs without noisy debug spam."""
+    """Capture yt-dlp warnings/errors in server logs and track HTTP 429/403 rate limits."""
+
+    def __init__(self) -> None:
+        self.saw_rate_limit = False
 
     def debug(self, msg: str) -> None:
         return
 
     def warning(self, msg: str) -> None:
+        lower = msg.lower()
+        if "http error 429" in lower or "too many requests" in lower:
+            self.saw_rate_limit = True
         _YTDLP_LOG.warning("yt-dlp: %s", msg)
 
     def error(self, msg: str) -> None:
+        lower = msg.lower()
+        if "http error 429" in lower or "too many requests" in lower:
+            self.saw_rate_limit = True
         _YTDLP_LOG.error("yt-dlp: %s", msg)
 
 
 _YOUTUBE_CLIENT_PROFILES: tuple[tuple[dict[str, Any] | None, bool], ...] = (
     (None, True),
-    ({"youtube": {"player_client": ["tv_embedded", "web"]}}, True),
+    ({"youtube": {"player_client": ["web_safari", "web"]}}, True),
     ({"youtube": {"player_client": ["visionos", "android_vr"]}}, False),
 )
 
@@ -537,18 +557,24 @@ def _run_ytdlp_extract(url: str, settings: Settings) -> dict[str, Any]:
     platform_id, _ = detect_platform(url)
 
     best_error: tuple[MediaError, Exception] | None = None
+    impersonate_target = _get_chrome_impersonate_target()
     with _cookies_file_context(settings.ytdlp_cookies_b64) as cookie_file:
         profiles = _select_client_profiles(platform_id, bool(cookie_file))
         for profile, use_cookies in profiles:
+            ytdlp_logger = _YtDlpLogger()
             ydl_opts: dict[str, Any] = {
                 "quiet": True,
                 "no_warnings": False,
-                "logger": _YtDlpLogger(),
+                "logger": ytdlp_logger,
                 "noplaylist": True,
                 "skip_download": True,
                 "socket_timeout": 20,
                 "source_address": "0.0.0.0",
             }
+            if impersonate_target is not None:
+                ydl_opts["impersonate"] = impersonate_target
+            if settings.ytdlp_proxy:
+                ydl_opts["proxy"] = settings.ytdlp_proxy
             if cookie_file and use_cookies:
                 ydl_opts["cookiefile"] = cookie_file
             if profile is not None:
@@ -567,6 +593,12 @@ def _run_ytdlp_extract(url: str, settings: Settings) -> dict[str, Any]:
             except MediaError:
                 raise
             except Exception as exc:
+                if ytdlp_logger.saw_rate_limit:
+                    raise MediaError(
+                        "BOT_CHECK",
+                        "YouTube временно ограничил запросы с IP сервера (429). Попробуйте через минуту или используйте другую ссылку.",
+                        status_code=429,
+                    ) from exc
                 best_error = _update_best_ytdlp_error(exc, is_download=False, current_best=best_error)
 
     assert best_error is not None
@@ -1101,6 +1133,11 @@ def _build_download_opts(
         "retries": 2,
         "concurrent_fragment_downloads": 1,
     }
+    impersonate_target = _get_chrome_impersonate_target()
+    if impersonate_target is not None:
+        opts["impersonate"] = impersonate_target
+    if settings.ytdlp_proxy:
+        opts["proxy"] = settings.ytdlp_proxy
     if cookie_file:
         opts["cookiefile"] = cookie_file
     if profile is not None:

@@ -261,7 +261,7 @@ def test_youtube_client_profile_fallback_and_cookies(monkeypatch: pytest.MonkeyP
     assert res.status_code == 200
     assert res.json()["platform"] == "youtube"
     assert len(_DummyYDL.calls) == 2
-    assert _DummyYDL.calls[1]["extractor_args"] == {"youtube": {"player_client": ["tv_embedded", "web"]}}
+    assert _DummyYDL.calls[1]["extractor_args"] == {"youtube": {"player_client": ["web_safari", "web"]}}
     assert _DummyYDL.seen_cookie_contents[0] == cookies_raw
     # Temporary cookies file must be deleted after yt-dlp call finishes
     cookie_path = _DummyYDL.calls[0]["cookiefile"]

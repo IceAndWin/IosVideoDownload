@@ -73,6 +73,7 @@ class Settings:
     stream_chunk_size: int = 64 * 1024  # 64 KB
     ttl_cleanup_interval_seconds: int = _get_int_env("TTL_CLEANUP_INTERVAL_SECONDS", 60)
     ytdlp_cookies_b64: str | None = os.getenv("YTDLP_COOKIES_B64") or None
+    ytdlp_proxy: str | None = _get_str_env("YTDLP_PROXY")
     rate_limit_enabled: bool = _get_bool_env("RATE_LIMIT_ENABLED", True)
     rate_limit_extract_per_min: int = _get_int_env("RATE_LIMIT_EXTRACT_PER_MIN", 30)
     rate_limit_download_per_min: int = _get_int_env("RATE_LIMIT_DOWNLOAD_PER_MIN", 15)
@@ -103,6 +104,7 @@ def get_settings() -> Settings:
         download_semaphore_timeout=_get_float_env("DOWNLOAD_SEMAPHORE_TIMEOUT", 15.0),
         ttl_cleanup_interval_seconds=_get_int_env("TTL_CLEANUP_INTERVAL_SECONDS", 60),
         ytdlp_cookies_b64=os.getenv("YTDLP_COOKIES_B64") or None,
+        ytdlp_proxy=_get_str_env("YTDLP_PROXY"),
         rate_limit_enabled=_get_bool_env("RATE_LIMIT_ENABLED", True),
         rate_limit_extract_per_min=_get_int_env("RATE_LIMIT_EXTRACT_PER_MIN", 30),
         rate_limit_download_per_min=_get_int_env("RATE_LIMIT_DOWNLOAD_PER_MIN", 15),
