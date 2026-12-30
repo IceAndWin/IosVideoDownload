@@ -573,7 +573,7 @@ def _run_ytdlp_extract(url: str, settings: Settings) -> dict[str, Any]:
             }
             if impersonate_target is not None:
                 ydl_opts["impersonate"] = impersonate_target
-            if settings.ytdlp_proxy:
+            if settings.ytdlp_proxy and platform_id == "youtube":
                 ydl_opts["proxy"] = settings.ytdlp_proxy
             if cookie_file and use_cookies:
                 ydl_opts["cookiefile"] = cookie_file
@@ -1112,6 +1112,8 @@ def _build_download_opts(
     profile: dict[str, Any] | None,
     progress_callback: ProgressCallback | None = None,
     cancel_event: threading.Event | None = None,
+    *,
+    use_proxy: bool = False,
 ) -> dict[str, Any]:
     ffmpeg_ok = is_ffmpeg_available()
 
@@ -1136,7 +1138,7 @@ def _build_download_opts(
     impersonate_target = _get_chrome_impersonate_target()
     if impersonate_target is not None:
         opts["impersonate"] = impersonate_target
-    if settings.ytdlp_proxy:
+    if settings.ytdlp_proxy and use_proxy:
         opts["proxy"] = settings.ytdlp_proxy
     if cookie_file:
         opts["cookiefile"] = cookie_file
@@ -1239,6 +1241,7 @@ def _run_ytdlp_download(
                 profile,
                 progress_callback=progress_callback,
                 cancel_event=cancel_event,
+                use_proxy=(platform_id == "youtube"),
             )
             try:
                 with yt_dlp.YoutubeDL(opts) as ydl:
