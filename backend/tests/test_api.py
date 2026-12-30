@@ -361,8 +361,6 @@ def test_youtube_geo_blocked_allows_profile_fallback_and_reports_best_error(
     _DummyYDL.calls = []
     _DummyYDL.side_effects = [
         Exception("ERROR: [youtube] aO8X89Zrzq4: This video is not available"),
-        Exception("ERROR: Sign in to confirm you're not a bot"),
-        Exception("ERROR: Temporary network glitch"),
         Exception("ERROR: Something unexpected happened"),
     ]
 
@@ -371,7 +369,7 @@ def test_youtube_geo_blocked_allows_profile_fallback_and_reports_best_error(
 
     assert res_err.status_code == 403
     assert res_err.json()["error_code"] == "GEO_BLOCKED"
-    assert len(_DummyYDL.calls) == 4
+    assert len(_DummyYDL.calls) == 2
 
 
 def test_duration_too_long_error(monkeypatch: pytest.MonkeyPatch) -> None:

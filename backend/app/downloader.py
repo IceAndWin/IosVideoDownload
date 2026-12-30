@@ -63,9 +63,21 @@ _DOMAIN_PLATFORM_MAP: tuple[tuple[tuple[str, ...], PlatformId], ...] = (
 _YOUTUBE_CLIENT_PROFILES: tuple[tuple[dict[str, Any] | None, bool], ...] = (
     (None, True),
     ({"youtube": {"player_client": ["tv_embedded", "web"]}}, True),
-    ({"youtube": {"player_client": ["web_safari", "web"]}}, True),
-    ({"youtube": {"player_client": ["android_vr", "visionos"]}}, False),
+    ({"youtube": {"player_client": ["android_vr"]}}, False),
 )
+
+_YOUTUBE_NO_COOKIES_PROFILES: tuple[tuple[dict[str, Any] | None, bool], ...] = (
+    ({"youtube": {"player_client": ["android_vr", "visionos"]}}, False),
+    (None, False),
+)
+
+
+def _select_client_profiles(
+    platform_id: PlatformId, has_cookies: bool
+) -> tuple[tuple[dict[str, Any] | None, bool], ...]:
+    if platform_id != "youtube":
+        return ((None, True),)
+    return _YOUTUBE_CLIENT_PROFILES if has_cookies else _YOUTUBE_NO_COOKIES_PROFILES
 
 _download_semaphore: asyncio.Semaphore | None = None
 _semaphore_limit: int | None = None
@@ -507,12 +519,10 @@ def _update_best_ytdlp_error(
 def _run_ytdlp_extract(url: str, settings: Settings) -> dict[str, Any]:
     """Synchronously extract video info with YouTube client profile fallbacks."""
     platform_id, _ = detect_platform(url)
-    profiles: tuple[tuple[dict[str, Any] | None, bool], ...] = (
-        _YOUTUBE_CLIENT_PROFILES if platform_id == "youtube" else ((None, True),)
-    )
 
     best_error: tuple[MediaError, Exception] | None = None
     with _cookies_file_context(settings.ytdlp_cookies_b64) as cookie_file:
+        profiles = _select_client_profiles(platform_id, bool(cookie_file))
         for profile, use_cookies in profiles:
             ydl_opts: dict[str, Any] = {
                 "quiet": True,
@@ -1155,14 +1165,12 @@ def _run_ytdlp_download(
     cancel_event: threading.Event | None = None,
 ) -> DownloadedMedia:
     platform_id, _ = detect_platform(url)
-    profiles: tuple[tuple[dict[str, Any] | None, bool], ...] = (
-        _YOUTUBE_CLIENT_PROFILES if platform_id == "youtube" else ((None, True),)
-    )
 
     best_error: tuple[MediaError, Exception] | None = None
     extracted_info: dict[str, Any] | None = None
 
     with _cookies_file_context(settings.ytdlp_cookies_b64) as cookie_file:
+        profiles = _select_client_profiles(platform_id, bool(cookie_file))
         for profile, use_cookies in profiles:
             if cancel_event is not None and cancel_event.is_set():
                 raise DownloadCancelledError("Download cancelled.")
