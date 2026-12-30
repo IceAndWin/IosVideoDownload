@@ -79,6 +79,13 @@ class Settings:
     app_api_key: str | None = _get_str_env("APP_API_KEY")
     cors_allowed_origins: tuple[str, ...] = _get_origins_env("CORS_ALLOWED_ORIGINS", ("*",))
     enable_docs: bool = _get_bool_env("ENABLE_DOCS", True)
+    keep_alive_enabled: bool = _get_bool_env("KEEP_ALIVE_ENABLED", True)
+    keep_alive_url: str | None = (
+        _get_str_env("KEEP_ALIVE_URL") or _get_str_env("RENDER_EXTERNAL_URL")
+    )
+    keep_alive_interval_seconds: float = _get_float_env(
+        "KEEP_ALIVE_INTERVAL_SECONDS", 600.0
+    )
 
     @property
     def max_filesize_bytes(self) -> int:
@@ -102,6 +109,13 @@ def get_settings() -> Settings:
         app_api_key=_get_str_env("APP_API_KEY"),
         cors_allowed_origins=_get_origins_env("CORS_ALLOWED_ORIGINS", ("*",)),
         enable_docs=_get_bool_env("ENABLE_DOCS", True),
+        keep_alive_enabled=_get_bool_env("KEEP_ALIVE_ENABLED", True),
+        keep_alive_url=(
+            _get_str_env("KEEP_ALIVE_URL") or _get_str_env("RENDER_EXTERNAL_URL")
+        ),
+        keep_alive_interval_seconds=_get_float_env(
+            "KEEP_ALIVE_INTERVAL_SECONDS", 600.0
+        ),
     )
 
 

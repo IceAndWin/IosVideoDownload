@@ -19,3 +19,7 @@ services:
         value: "30"
       - key: RATE_LIMIT_DOWNLOAD_PER_MIN
         value: "15"
+      - key: KEEP_ALIVE_ENABLED
+        value: "true"
+      - key: KEEP_ALIVE_INTERVAL_SECONDS
+        value: "600"

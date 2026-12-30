@@ -2074,3 +2074,59 @@ def test_ready_job_300s_ttl_and_extract_semaphore_concurrency(
 
     asyncio.run(run_concurrent_extracts())
     assert max_concurrent_extracts == 2
+
+
+def test_keep_alive_target_normalization_and_background_ping(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from app.main import _build_keep_alive_target
+
+    assert (
+        _build_keep_alive_target("https://clipvault-api-aq3o.onrender.com")
+        == "https://clipvault-api-aq3o.onrender.com/health"
+    )
+    assert (
+        _build_keep_alive_target("https://clipvault-api-aq3o.onrender.com/")
+        == "https://clipvault-api-aq3o.onrender.com/health"
+    )
+    assert (
+        _build_keep_alive_target("https://clipvault-api-aq3o.onrender.com/health")
+        == "https://clipvault-api-aq3o.onrender.com/health"
+    )
+    assert _build_keep_alive_target("ftp://example.com") is None
+    assert _build_keep_alive_target("   ") is None
+    assert _build_keep_alive_target(None) is None
+
+    monkeypatch.setenv("TMP_BASE_DIR", str(tmp_path))
+    monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://clipvault-api-aq3o.onrender.com")
+    monkeypatch.setenv("KEEP_ALIVE_ENABLED", "true")
+    monkeypatch.setenv("KEEP_ALIVE_INTERVAL_SECONDS", "0.02")
+
+    pinged_urls: list[str] = []
+
+    async def fake_get(
+        self: httpx.AsyncClient, url: str, *args: Any, **kwargs: Any
+    ) -> httpx.Response:
+        pinged_urls.append(url)
+        return httpx.Response(200, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+
+    test_app = create_app()
+    with TestClient(test_app) as client:
+        assert client.get("/health").status_code == 200
+        deadline = time.monotonic() + 1.0
+        while not pinged_urls and time.monotonic() < deadline:
+            time.sleep(0.02)
+
+    assert len(pinged_urls) >= 1
+    assert pinged_urls[0] == "https://clipvault-api-aq3o.onrender.com/health"
+
+    # Disabled flag suppresses background keep-alive pings
+    pinged_urls.clear()
+    monkeypatch.setenv("KEEP_ALIVE_ENABLED", "false")
+    disabled_app = create_app()
+    with TestClient(disabled_app) as client:
+        assert client.get("/health").status_code == 200
+        time.sleep(0.06)
+    assert pinged_urls == []

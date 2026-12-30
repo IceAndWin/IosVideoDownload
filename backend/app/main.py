@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import functools
 import hmac
+import logging
 import re
 import shutil
 import uuid
@@ -81,18 +82,82 @@ async def _ttl_cleanup_loop() -> None:
         await asyncio.sleep(settings.ttl_cleanup_interval_seconds)
 
 
+logger = logging.getLogger("clipvault")
+
+
+def _build_keep_alive_target(raw_url: str | None) -> str | None:
+    """Normalize a keep-alive base URL to a concrete /health ping URL."""
+    if not raw_url:
+        return None
+    trimmed = raw_url.strip()
+    if not trimmed:
+        return None
+    parts = urlsplit(trimmed)
+    if parts.scheme.lower() not in {"http", "https"} or not parts.netloc:
+        return None
+    normalized = trimmed.rstrip("/")
+    if parts.path.rstrip("/") in {"", "/health"}:
+        if normalized.endswith("/health"):
+            return normalized
+        return f"{normalized}/health"
+    return trimmed
+
+
+async def _keep_alive_loop(target_url: str, interval_seconds: float) -> None:
+    """Periodically ping the public /health endpoint to prevent free-tier idle spin-down."""
+    effective_interval = interval_seconds if interval_seconds > 0 else 600.0
+    logger.info("Keep-alive loop started: target=%s interval=%.1fs", target_url, effective_interval)
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(connect=10.0, read=15.0, write=10.0, pool=10.0),
+        follow_redirects=True,
+    ) as client:
+        while True:
+            await asyncio.sleep(effective_interval)
+            try:
+                response = await client.get(
+                    target_url,
+                    headers={"User-Agent": "clipvault-keepalive/1.0"},
+                )
+                logger.info(
+                    "Keep-alive ping %s -> %s",
+                    target_url,
+                    response.status_code,
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("Keep-alive ping failed for %s: %s", target_url, exc)
+
+
 @contextlib.asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Initialize temp storage and run background TTL cleaner."""
+    """Initialize temp storage, background TTL cleaner, and optional keep-alive pinger."""
     settings = get_settings()
     settings.tmp_base_dir.mkdir(parents=True, exist_ok=True)
     cleanup_task = asyncio.create_task(_ttl_cleanup_loop())
+
+    keep_alive_task: asyncio.Task[None] | None = None
+    keep_alive_target = (
+        _build_keep_alive_target(settings.keep_alive_url)
+        if settings.keep_alive_enabled
+        else None
+    )
+    if keep_alive_target is not None:
+        keep_alive_task = asyncio.create_task(
+            _keep_alive_loop(keep_alive_target, settings.keep_alive_interval_seconds)
+        )
+
     try:
         yield
     finally:
         cleanup_task.cancel()
+        if keep_alive_task is not None:
+            keep_alive_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await cleanup_task
+        if keep_alive_task is not None:
+            with contextlib.suppress(asyncio.CancelledError):
+                await keep_alive_task
 
 
 class _SafeStreamingResponse(StreamingResponse):
