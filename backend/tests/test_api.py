@@ -2130,3 +2130,44 @@ def test_keep_alive_target_normalization_and_background_ping(
         assert client.get("/health").status_code == 200
         time.sleep(0.06)
     assert pinged_urls == []
+
+
+def test_web_pwa_routes_and_content_negotiation() -> None:
+    with TestClient(app) as client:
+        # API clients (default Accept: */*) still get RootResponse JSON
+        api_root = client.get("/")
+        assert api_root.status_code == 200
+        assert api_root.json()["service"] == "clipvault-api"
+
+        # Browsers (Accept: text/html) get the ClipVault PWA
+        browser_root = client.get("/", headers={"Accept": "text/html,application/xhtml+xml"})
+        assert browser_root.status_code == 200
+        assert "text/html" in browser_root.headers["content-type"]
+        assert "ClipVault" in browser_root.text
+        assert "/manifest.webmanifest" in browser_root.text
+
+        # Direct /app route always returns HTML
+        app_page = client.get("/app")
+        assert app_page.status_code == 200
+        assert "text/html" in app_page.headers["content-type"]
+        assert "apple-mobile-web-app-capable" in app_page.text
+
+        # Manifest, service worker, and PWA icons
+        manifest = client.get("/manifest.webmanifest")
+        assert manifest.status_code == 200
+        assert manifest.json()["short_name"] == "ClipVault"
+
+        sw = client.get("/sw.js")
+        assert sw.status_code == 200
+        assert "javascript" in sw.headers["content-type"]
+
+        for icon_path in (
+            "/apple-touch-icon.png",
+            "/icon-192.png",
+            "/icon-512.png",
+            "/favicon.png",
+        ):
+            icon_res = client.get(icon_path)
+            assert icon_res.status_code == 200
+            assert icon_res.headers["content-type"] == "image/png"
+            assert icon_res.content.startswith(b"\x89PNG")

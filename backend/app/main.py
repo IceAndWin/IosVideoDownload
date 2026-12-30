@@ -20,7 +20,7 @@ import yt_dlp
 from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from starlette.types import Send
 
 from app.config import Settings, get_settings, is_ffmpeg_available
@@ -83,6 +83,8 @@ async def _ttl_cleanup_loop() -> None:
 
 
 logger = logging.getLogger("clipvault")
+WEB_DIR = Path(__file__).resolve().parent / "web"
+WEB_INDEX_FILE = WEB_DIR / "index.html"
 
 
 def _build_keep_alive_target(raw_url: str | None) -> str | None:
@@ -507,12 +509,74 @@ def create_app(initial_settings: Settings | None = None) -> FastAPI:
             ).model_dump(),
         )
 
-    @fastapi_app.api_route("/", methods=["GET", "HEAD"], response_model=RootResponse)
-    async def root() -> RootResponse:
+    def _serve_web_index() -> HTMLResponse:
+        html = WEB_INDEX_FILE.read_text(encoding="utf-8")
+        return HTMLResponse(
+            content=html,
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    @fastapi_app.api_route("/", methods=["GET", "HEAD"], response_model=None)
+    async def root(request: Request) -> RootResponse | HTMLResponse:
+        accept = (request.headers.get("accept") or "").lower()
+        if "text/html" in accept and WEB_INDEX_FILE.is_file():
+            return _serve_web_index()
         return RootResponse(
             service="clipvault-api",
             docs="/docs" if startup_settings.enable_docs else "",
             health="/health",
+        )
+
+    @fastapi_app.api_route("/app", methods=["GET", "HEAD"], response_model=None)
+    async def web_app() -> HTMLResponse:
+        return _serve_web_index()
+
+    @fastapi_app.api_route("/manifest.webmanifest", methods=["GET", "HEAD"], response_model=None)
+    async def web_manifest() -> FileResponse:
+        return FileResponse(
+            WEB_DIR / "manifest.webmanifest",
+            media_type="application/manifest+json",
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+
+    @fastapi_app.api_route("/sw.js", methods=["GET", "HEAD"], response_model=None)
+    async def web_service_worker() -> FileResponse:
+        return FileResponse(
+            WEB_DIR / "sw.js",
+            media_type="application/javascript",
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    @fastapi_app.api_route("/apple-touch-icon.png", methods=["GET", "HEAD"], response_model=None)
+    async def apple_touch_icon() -> FileResponse:
+        return FileResponse(
+            WEB_DIR / "apple-touch-icon.png",
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
+    @fastapi_app.api_route("/icon-192.png", methods=["GET", "HEAD"], response_model=None)
+    async def icon_192() -> FileResponse:
+        return FileResponse(
+            WEB_DIR / "icon-192.png",
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
+    @fastapi_app.api_route("/icon-512.png", methods=["GET", "HEAD"], response_model=None)
+    async def icon_512() -> FileResponse:
+        return FileResponse(
+            WEB_DIR / "icon-512.png",
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
+    @fastapi_app.api_route("/favicon.png", methods=["GET", "HEAD"], response_model=None)
+    async def favicon_png() -> FileResponse:
+        return FileResponse(
+            WEB_DIR / "favicon.png",
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=86400"},
         )
 
     @fastapi_app.api_route("/health", methods=["GET", "HEAD"], response_model=HealthResponse)
