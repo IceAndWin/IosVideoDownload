@@ -666,6 +666,16 @@ def create_app(initial_settings: Settings | None = None) -> FastAPI:
             cache_control="public, max-age=3600",
         )
 
+    @fastapi_app.api_route(
+        "/google2504a8c536d2b1ae.html", methods=["GET", "HEAD"], response_model=None
+    )
+    async def google_site_verification_file() -> Response:
+        return _serve_web_file(
+            WEB_DIR / "google2504a8c536d2b1ae.html",
+            "text/html; charset=utf-8",
+            cache_control="public, max-age=3600",
+        )
+
     @fastapi_app.api_route("/health", methods=["GET", "HEAD"], response_model=HealthResponse)
     async def health() -> HealthResponse:
         settings = get_settings()
