@@ -77,7 +77,7 @@ class Settings:
     rate_limit_enabled: bool = _get_bool_env("RATE_LIMIT_ENABLED", True)
     rate_limit_extract_per_min: int = _get_int_env("RATE_LIMIT_EXTRACT_PER_MIN", 30)
     rate_limit_download_per_min: int = _get_int_env("RATE_LIMIT_DOWNLOAD_PER_MIN", 15)
-    rate_limit_download_per_day: int = _get_int_env("RATE_LIMIT_DOWNLOAD_PER_DAY", 30)
+    rate_limit_download_per_day: int = _get_int_env("RATE_LIMIT_DOWNLOAD_PER_DAY", 0)
     trust_cloudflare_headers: bool = _get_bool_env("TRUST_CLOUDFLARE_HEADERS", False)
     app_api_key: str | None = _get_str_env("APP_API_KEY")
     cors_allowed_origins: tuple[str, ...] = _get_origins_env("CORS_ALLOWED_ORIGINS", ("*",))
@@ -110,7 +110,7 @@ def get_settings() -> Settings:
         rate_limit_enabled=_get_bool_env("RATE_LIMIT_ENABLED", True),
         rate_limit_extract_per_min=_get_int_env("RATE_LIMIT_EXTRACT_PER_MIN", 30),
         rate_limit_download_per_min=_get_int_env("RATE_LIMIT_DOWNLOAD_PER_MIN", 15),
-        rate_limit_download_per_day=_get_int_env("RATE_LIMIT_DOWNLOAD_PER_DAY", 30),
+        rate_limit_download_per_day=_get_int_env("RATE_LIMIT_DOWNLOAD_PER_DAY", 0),
         trust_cloudflare_headers=_get_bool_env("TRUST_CLOUDFLARE_HEADERS", False),
         app_api_key=_get_str_env("APP_API_KEY"),
         cors_allowed_origins=_get_origins_env("CORS_ALLOWED_ORIGINS", ("*",)),

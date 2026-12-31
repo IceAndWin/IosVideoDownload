@@ -276,8 +276,6 @@
     themeColorMeta: $("themeColorMeta"),
     statusPill: $("statusPill"),
     statusText: $("statusText"),
-    quotaPill: $("quotaPill"),
-    quotaText: $("quotaText"),
     themeBtn: $("themeBtn"),
     themeIcon: $("themeIcon"),
     langBtn: $("langBtn"),
@@ -396,7 +394,6 @@
     if (!dom.readyCard.classList.contains("hidden")) {
       dom.saveFileLabel.textContent = state.fileConsumed ? t("downloadAgain") : t("saveToDevice");
     }
-    updateQuotaPill();
     renderHistory();
     safeSetStorage(STORAGE_KEYS.lang, state.lang);
   }
@@ -510,7 +507,7 @@
     }
   }
 
-  // Health & Quota
+  // Health
   async function checkHealth() {
     try {
       const { res } = await fetchJson("/health", { method: "GET" }, 10000);
@@ -526,33 +523,6 @@
       dom.statusPill.classList.add("offline");
       dom.statusText.textContent = t("statusOffline");
     }
-  }
-
-  async function refreshQuota() {
-    try {
-      const { res, json } = await fetchJson("/api/v1/quota", { method: "GET" }, 8000);
-      if (res.ok && json) {
-        state.quota = json;
-        updateQuotaPill();
-      }
-    } catch {
-      // Non-fatal
-    }
-  }
-
-  function updateQuotaPill() {
-    const q = state.quota;
-    if (!q || !q.rate_limit_enabled || !q.downloads_limit_per_day) {
-      dom.quotaPill.classList.add("hidden");
-      return;
-    }
-    const rem = Math.max(0, q.downloads_remaining_today);
-    const lim = q.downloads_limit_per_day;
-    dom.quotaText.textContent = `${rem}/${lim}`;
-    dom.quotaPill.title = t("quotaTooltip", { rem, lim });
-    dom.quotaPill.classList.remove("hidden", "low", "empty");
-    if (rem === 0) dom.quotaPill.classList.add("empty");
-    else if (rem <= 5) dom.quotaPill.classList.add("low");
   }
 
   // Error UI
@@ -784,8 +754,6 @@
       );
 
       if (seq !== state.downloadSeq) return;
-
-      refreshQuota();
 
       if (!res.ok) {
         const retryAfter = Number(res.headers.get("Retry-After") || "0");
@@ -1308,6 +1276,5 @@
   initInstallBanner();
   registerServiceWorker();
   checkHealth();
-  refreshQuota();
   handleIncomingQueryParams();
 })();
