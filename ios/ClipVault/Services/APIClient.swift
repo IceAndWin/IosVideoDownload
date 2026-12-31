@@ -9,7 +9,7 @@ struct DownloadResult: Sendable {
 }
 
 final class APIClient: Sendable {
-    static let defaultBaseURL = "https://3-6-227-207.sslip.io"
+    static let defaultBaseURL = "https://clipvault-go.duckdns.org"
     static let defaultAPIKey = ""
 
     let apiKey: String

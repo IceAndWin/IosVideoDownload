@@ -227,7 +227,7 @@ struct SettingsView: View {
                             Text(L10n.t(ru: "Адрес бэкенда (URL)", en: "Backend URL", language: appLanguage))
                                 .font(.caption)
                                 .foregroundColor(.secondary)
-                            TextField("https://3-6-227-207.sslip.io", text: $backendBaseURL)
+                            TextField("https://clipvault-go.duckdns.org", text: $backendBaseURL)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled(true)
                                 .keyboardType(.URL)

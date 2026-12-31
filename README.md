@@ -32,8 +32,8 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
 ### 2. Боевой сервер (AWS EC2, `ap-south-1`, 24/7)
-- Веб-приложение (PWA) и API: `https://3-6-227-207.sslip.io`
-- Healthcheck: `https://3-6-227-207.sslip.io/health`
+- Веб-приложение (PWA) и API: `https://clipvault-go.duckdns.org`
+- Healthcheck: `https://clipvault-go.duckdns.org/health`
 - Автоматический HTTPS через Caddy + Let's Encrypt (`deploy/docker-compose.yml`).
 
 ### 3. Запуск iOS-приложения
