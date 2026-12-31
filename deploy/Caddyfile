@@ -10,6 +10,11 @@
 {$DOMAIN} {
     encode zstd gzip
 
+    @blocked_probes {
+        path /.env* /.git* /wp-admin* /wp-login* /xmlrpc.php /actuator* /phpmyadmin* *.php
+    }
+    respond @blocked_probes 404
+
     request_body {
         max_size 64KB
     }

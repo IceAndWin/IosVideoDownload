@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
+import secrets
 import shutil
 import threading
 import time
@@ -45,8 +47,10 @@ class JobRecord:
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
     streaming: bool = False
+    owner_ip: str | None = None
+    access_token: str = field(default_factory=lambda: secrets.token_urlsafe(24))
 
-    def to_response(self) -> JobStatusResponse:
+    def to_response(self, *, include_token: bool = True) -> JobStatusResponse:
         return JobStatusResponse(
             job_id=self.job_id,
             mode=self.mode,
@@ -57,6 +61,7 @@ class JobRecord:
             eta_seconds=self.eta_seconds,
             detail=self.detail,
             error_code=self.error_code,
+            download_token=self.access_token if include_token else None,
         )
 
 
@@ -111,11 +116,19 @@ class JobManager:
                 shutil.rmtree(record.media.temp_dir, ignore_errors=True)
                 record.media = None
 
-    def create_job(self, url: str, format_id: str, settings: Settings) -> JobRecord:
+    def create_job(
+        self,
+        url: str,
+        format_id: str,
+        settings: Settings,
+        *,
+        owner_ip: str | None = None,
+    ) -> JobRecord:
         record = JobRecord(
             job_id=uuid.uuid4().hex,
             url=url,
             format_id=format_id,
+            owner_ip=owner_ip,
         )
         evicted: list[JobRecord] = []
         with self._lock:
@@ -221,17 +234,48 @@ class JobManager:
         if cleanup_dir is not None:
             shutil.rmtree(cleanup_dir, ignore_errors=True)
 
-    def get_status(self, job_id: str) -> JobStatusResponse | None:
+    @staticmethod
+    def _is_authorized_locked(
+        record: JobRecord,
+        *,
+        client_ip: str | None = None,
+        token: str | None = None,
+    ) -> bool:
+        if record.owner_ip is None:
+            return True
+        if token and hmac.compare_digest(record.access_token, token):
+            return True
+        if client_ip is not None and record.owner_ip == client_ip:
+            return True
+        return False
+
+    def get_status(
+        self,
+        job_id: str,
+        *,
+        client_ip: str | None = None,
+        token: str | None = None,
+    ) -> JobStatusResponse | None:
         with self._lock:
             record = self._jobs.get(job_id)
             if record is None:
                 return None
+            if not self._is_authorized_locked(record, client_ip=client_ip, token=token):
+                return None
             return record.to_response()
 
-    def peek_file_for_head(self, job_id: str) -> tuple[str, DownloadedMedia | None]:
+    def peek_file_for_head(
+        self,
+        job_id: str,
+        *,
+        client_ip: str | None = None,
+        token: str | None = None,
+    ) -> tuple[str, DownloadedMedia | None]:
         with self._lock:
             record = self._jobs.get(job_id)
             if record is None:
+                return "not_found", None
+            if not self._is_authorized_locked(record, client_ip=client_ip, token=token):
                 return "not_found", None
             if record.status != "ready" or record.media is None:
                 return "not_ready", None
@@ -239,10 +283,18 @@ class JobManager:
                 return "not_found", None
             return "ok", record.media
 
-    def acquire_file_for_streaming(self, job_id: str) -> tuple[str, DownloadedMedia | None]:
+    def acquire_file_for_streaming(
+        self,
+        job_id: str,
+        *,
+        client_ip: str | None = None,
+        token: str | None = None,
+    ) -> tuple[str, DownloadedMedia | None]:
         with self._lock:
             record = self._jobs.get(job_id)
             if record is None:
+                return "not_found", None
+            if not self._is_authorized_locked(record, client_ip=client_ip, token=token):
                 return "not_found", None
             if record.streaming:
                 return "in_progress", None
@@ -258,11 +310,20 @@ class JobManager:
         with self._lock:
             self._jobs.pop(job_id, None)
 
-    def cancel_job(self, job_id: str) -> bool:
+    def cancel_job(
+        self,
+        job_id: str,
+        *,
+        client_ip: str | None = None,
+        token: str | None = None,
+    ) -> bool:
         with self._lock:
-            record = self._jobs.pop(job_id, None)
+            record = self._jobs.get(job_id)
             if record is None:
                 return False
+            if not self._is_authorized_locked(record, client_ip=client_ip, token=token):
+                return False
+            self._jobs.pop(job_id, None)
             record.status = "cancelled"
             record.stage = "cancelled"
             record.cancel_event.set()

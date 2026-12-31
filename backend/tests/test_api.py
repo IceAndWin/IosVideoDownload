@@ -27,7 +27,11 @@ from app import downloader, security  # noqa: E402
 from app.config import Settings  # noqa: E402
 from app.jobs import MAX_STORED_JOBS, JobManager, job_manager  # noqa: E402
 from app.main import app, create_app  # noqa: E402
-from app.rate_limit import SlidingWindowRateLimiter, rate_limiter  # noqa: E402
+from app.rate_limit import (  # noqa: E402
+    SlidingWindowRateLimiter,
+    daily_download_limiter,
+    rate_limiter,
+)
 
 
 def _mock_public_dns(monkeypatch: pytest.MonkeyPatch, ip: str = "93.184.216.34") -> None:
@@ -110,6 +114,7 @@ def reset_dummy_ydl() -> None:
     downloader.clear_extract_cache()
     job_manager.clear_all()
     rate_limiter.clear()
+    daily_download_limiter.clear()
 
 
 def test_root_and_health() -> None:
@@ -741,6 +746,7 @@ def test_direct_proxy_stream_tiktok_and_upstream_fallback(
             "eta_seconds": None,
             "detail": None,
             "error_code": None,
+            "download_token": None,
         }
         assert len(_DummyYDL.calls) == 1
 
@@ -2212,12 +2218,27 @@ def test_web_pwa_routes_and_content_negotiation() -> None:
             assert icon_res.headers["content-type"] == "image/png"
             assert icon_res.content.startswith(b"\x89PNG")
 
-        # Content negotiation caching + security headers on web routes
+        # Content negotiation caching + strict CSP (no unsafe-inline) + security headers
         assert "Accept" in api_root.headers.get("vary", "")
         assert "Accept" in browser_root.headers.get("vary", "")
-        assert "default-src 'self'" in browser_root.headers.get("content-security-policy", "")
-        assert "default-src 'self'" in app_page.headers.get("content-security-policy", "")
+        csp = browser_root.headers.get("content-security-policy", "")
+        assert "default-src 'self'" in csp
+        assert "script-src 'self'" in csp
+        assert "style-src 'self'" in csp
+        assert "unsafe-inline" not in csp
         assert "camera=()" in app_page.headers.get("permissions-policy", "")
+        assert browser_root.headers.get("cross-origin-opener-policy") == "same-origin"
+
+        # Split CSS & JS assets + Web Share Target manifest
+        css_res = client.get("/styles.css")
+        assert css_res.status_code == 200
+        assert "text/css" in css_res.headers["content-type"]
+
+        js_res = client.get("/app.js")
+        assert js_res.status_code == 200
+        assert "javascript" in js_res.headers["content-type"]
+
+        assert manifest.json().get("share_target", {}).get("action") == "/app"
 
 
 def test_oversized_request_body_rejected_with_413() -> None:
@@ -2371,3 +2392,110 @@ def test_validate_strict_url_and_redirect_loop_limit(
     monkeypatch.setattr(httpx.AsyncClient, "head", fake_infinite_redirect)
     with pytest.raises(security.UrlValidationError):
         asyncio.run(security.resolve_safe_redirects("https://cdn.example.com/start", max_hops=2))
+
+
+def test_daily_download_quota_and_quota_endpoint(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _mock_public_dns(monkeypatch)
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", _DummyYDL)
+    monkeypatch.setenv("TMP_BASE_DIR", str(tmp_path))
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "true")
+    monkeypatch.setenv("RATE_LIMIT_DOWNLOAD_PER_MIN", "10")
+    monkeypatch.setenv("RATE_LIMIT_DOWNLOAD_PER_DAY", "2")
+
+    with TestClient(app) as client:
+        q0 = client.get("/api/v1/quota", headers={"X-Real-IP": "1.2.3.4"})
+        assert q0.status_code == 200
+        assert q0.headers.get("x-robots-tag") == "noindex, nofollow"
+        assert q0.json()["downloads_limit_per_day"] == 2
+        assert q0.json()["downloads_remaining_today"] == 2
+
+        for _ in range(2):
+            res = client.post(
+                "/api/v1/jobs",
+                json={"url": "https://www.tiktok.com/@u/video/1", "format_id": "best"},
+                headers={"X-Real-IP": "1.2.3.4"},
+            )
+            assert res.status_code == 200
+
+        q_after = client.get("/api/v1/quota", headers={"X-Real-IP": "1.2.3.4"})
+        assert q_after.json()["downloads_remaining_today"] == 0
+
+        blocked = client.post(
+            "/api/v1/jobs",
+            json={"url": "https://www.tiktok.com/@u/video/1", "format_id": "best"},
+            headers={"X-Real-IP": "1.2.3.4"},
+        )
+        assert blocked.status_code == 429
+        assert blocked.json()["error_code"] == "RATE_LIMITED"
+        assert "суточн" in blocked.json()["detail"].lower()
+
+        # Different IP still has its own full daily quota
+        other = client.get("/api/v1/quota", headers={"X-Real-IP": "8.8.8.8"})
+        assert other.json()["downloads_remaining_today"] == 2
+
+
+def test_job_owner_ip_isolation_and_signed_token_handoff(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _mock_public_dns(monkeypatch)
+    monkeypatch.setenv("TMP_BASE_DIR", str(tmp_path))
+
+    job_dir = tmp_path / "owned_job"
+    job_dir.mkdir(parents=True, exist_ok=True)
+    media_file = job_dir / "video.mp4"
+    media_bytes = b"\x00\x00\x00\x18ftypmp42isolated"
+    media_file.write_bytes(media_bytes)
+
+    from app.jobs import JobRecord
+
+    rec = JobRecord(
+        job_id="ownedjob123",
+        url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        format_id="best",
+        status="ready",
+        stage="ready",
+        percent=100.0,
+        owner_ip="1.2.3.4",
+        media=downloader.DownloadedMedia(
+            file_path=media_file,
+            temp_dir=job_dir,
+            ext="mp4",
+            content_type="video/mp4",
+            title="Private Job",
+            platform="youtube",
+            filename="private.mp4",
+            filesize=len(media_bytes),
+        ),
+    )
+
+    with TestClient(app) as client:
+        with job_manager._lock:
+            job_manager._jobs[rec.job_id] = rec
+
+        # Different IP without token cannot inspect, probe, download, or cancel
+        assert client.get(f"/api/v1/jobs/{rec.job_id}", headers={"X-Real-IP": "9.9.9.9"}).status_code == 404
+        assert client.head(f"/api/v1/jobs/{rec.job_id}/file", headers={"X-Real-IP": "9.9.9.9"}).status_code == 404
+        assert client.get(f"/api/v1/jobs/{rec.job_id}/file", headers={"X-Real-IP": "9.9.9.9"}).status_code == 404
+        assert client.delete(f"/api/v1/jobs/{rec.job_id}", headers={"X-Real-IP": "9.9.9.9"}).status_code == 404
+        assert media_file.exists()
+
+        # Owner IP succeeds without token (backward compatible with native iOS app)
+        owner_status = client.get(f"/api/v1/jobs/{rec.job_id}", headers={"X-Real-IP": "1.2.3.4"})
+        assert owner_status.status_code == 200
+        token = owner_status.json()["download_token"]
+        assert token
+
+        # Mobile Wi-Fi -> 4G IP handoff succeeds when valid token is supplied
+        handoff_head = client.head(
+            f"/api/v1/jobs/{rec.job_id}/file?token={token}",
+            headers={"X-Real-IP": "9.9.9.9"},
+        )
+        assert handoff_head.status_code == 200
+        handoff_get = client.get(
+            f"/api/v1/jobs/{rec.job_id}/file?token={token}",
+            headers={"X-Real-IP": "9.9.9.9"},
+        )
+        assert handoff_get.status_code == 200
+        assert handoff_get.content == media_bytes

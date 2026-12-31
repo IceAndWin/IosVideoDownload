@@ -13,6 +13,7 @@ from fastapi import Request
 from app.config import get_settings
 
 RATE_LIMIT_DETAIL = "Слишком много запросов. Подождите немного и повторите попытку."
+DAILY_LIMIT_DETAIL = "Достигнут суточный лимит скачиваний с вашего IP. Попробуйте снова позже."
 
 
 class RateLimitExceededError(Exception):
@@ -160,6 +161,27 @@ class SlidingWindowRateLimiter:
             bucket.append(current_time)
             return True, 0
 
+    def peek_remaining(
+        self, key: str, limit: int, now: float | None = None
+    ) -> tuple[int, int]:
+        """Return (remaining, reset_seconds) without consuming a quota slot."""
+        if limit <= 0:
+            return 0, 0
+        current_time = time.monotonic() if now is None else now
+        cutoff = current_time - self._window_seconds
+        with self._lock:
+            bucket = self._buckets.get(key)
+            if bucket is None:
+                return limit, 0
+            while bucket and bucket[0] <= cutoff:
+                bucket.popleft()
+            if not bucket:
+                del self._buckets[key]
+                return limit, 0
+            remaining = max(0, limit - len(bucket))
+            reset_seconds = max(1, math.ceil(bucket[0] + self._window_seconds - current_time))
+            return remaining, reset_seconds
+
     def clear(self) -> None:
         """Clear all tracked rate-limit buckets."""
         with self._lock:
@@ -168,6 +190,11 @@ class SlidingWindowRateLimiter:
 
 
 rate_limiter = SlidingWindowRateLimiter(window_seconds=60.0, max_tracked_ips=5000)
+daily_download_limiter = SlidingWindowRateLimiter(
+    window_seconds=86400.0,
+    max_tracked_ips=10000,
+    prune_interval_seconds=300.0,
+)
 
 
 def _enforce_rate_limit(request: Request, scope: str, limit: int) -> None:
@@ -187,6 +214,49 @@ def enforce_extract_rate_limit(request: Request) -> None:
 
 
 def enforce_download_rate_limit(request: Request) -> None:
-    """FastAPI dependency enforcing per-IP rate limit on /api/v1/download and /api/v1/jobs."""
+    """FastAPI dependency enforcing per-minute and daily per-IP quotas on downloads/jobs."""
     settings = get_settings()
-    _enforce_rate_limit(request, "download", settings.rate_limit_download_per_min)
+    if not settings.rate_limit_enabled:
+        return
+    client_ip = get_client_ip(request)
+
+    # Check daily quota first without consuming a per-minute slot if already exhausted
+    daily_limit = settings.rate_limit_download_per_day
+    if daily_limit > 0:
+        remaining, reset_sec = daily_download_limiter.peek_remaining(
+            f"download_day:{client_ip}", daily_limit
+        )
+        if remaining <= 0:
+            raise RateLimitExceededError(
+                retry_after=max(1, reset_sec),
+                detail=DAILY_LIMIT_DETAIL,
+            )
+
+    allowed_min, retry_after_min = rate_limiter.check(
+        f"download:{client_ip}", settings.rate_limit_download_per_min
+    )
+    if not allowed_min:
+        raise RateLimitExceededError(retry_after=retry_after_min)
+
+    if daily_limit > 0:
+        allowed_day, retry_after_day = daily_download_limiter.check(
+            f"download_day:{client_ip}", daily_limit
+        )
+        if not allowed_day:
+            raise RateLimitExceededError(
+                retry_after=retry_after_day,
+                detail=DAILY_LIMIT_DETAIL,
+            )
+
+
+def get_daily_download_quota(request: Request) -> tuple[int, int, int]:
+    """Return (limit_per_day, remaining_today, reset_seconds) for the caller's IP."""
+    settings = get_settings()
+    daily_limit = settings.rate_limit_download_per_day
+    if not settings.rate_limit_enabled or daily_limit <= 0:
+        return 0, 0, 0
+    client_ip = get_client_ip(request)
+    remaining, reset_sec = daily_download_limiter.peek_remaining(
+        f"download_day:{client_ip}", daily_limit
+    )
+    return daily_limit, remaining, reset_sec

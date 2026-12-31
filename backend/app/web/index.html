@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>ClipVault — Скачать видео</title>
-  <meta name="description" content="Скачивайте видео с TikTok, YouTube, Instagram и 1000+ сайтов прямо на iPhone и Android." />
-  <meta name="theme-color" content="#080a18" />
-  <meta name="color-scheme" content="dark" />
+  <meta name="description" content="Скачивайте видео с TikTok, YouTube, Instagram и 1000+ сайтов прямо на iPhone, Android и ПК." />
+  <meta name="theme-color" content="#080a18" id="themeColorMeta" />
+  <meta name="color-scheme" content="dark light" />
 
   <!-- Mobile PWA Meta -->
   <meta name="mobile-web-app-capable" content="yes" />
@@ -16,2208 +16,301 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
   <link rel="manifest" href="/manifest.webmanifest" />
-
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #080a18;
-      --bg-glow-1: rgba(56, 189, 248, 0.16);
-      --bg-glow-2: rgba(99, 102, 241, 0.22);
-      --surface: rgba(20, 24, 48, 0.78);
-      --border: rgba(148, 163, 184, 0.18);
-      --border-strong: rgba(56, 189, 248, 0.45);
-      --text: #f8fafc;
-      --text-secondary: #94a3b8;
-      --text-muted: #64748b;
-      --accent: #38bdf8;
-      --accent-grad: linear-gradient(135deg, #4f46e5 0%, #0ea5e9 55%, #22d3ee 100%);
-      --success: #10b981;
-      --warn: #f59e0b;
-      --danger: #f43f5e;
-      --danger-bg: rgba(244, 63, 94, 0.14);
-      --radius-lg: 22px;
-      --radius-md: 15px;
-      --radius-sm: 11px;
-      --shadow: 0 18px 45px rgba(0, 0, 0, 0.42);
-    }
-
-    * {
-      box-sizing: border-box;
-      -webkit-tap-highlight-color: transparent;
-    }
-
-    html, body {
-      margin: 0;
-      padding: 0;
-      min-height: 100%;
-      background-color: var(--bg);
-      color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    body {
-      position: relative;
-      padding-top: env(safe-area-inset-top, 0px);
-      padding-left: env(safe-area-inset-left, 0px);
-      padding-right: env(safe-area-inset-right, 0px);
-      padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
-    }
-
-    body::before {
-      content: "";
-      position: fixed;
-      inset: 0;
-      z-index: -1;
-      pointer-events: none;
-      background-image:
-        radial-gradient(600px 420px at 85% -5%, var(--bg-glow-1), transparent 70%),
-        radial-gradient(650px 500px at 10% 105%, var(--bg-glow-2), transparent 72%);
-    }
-
-    body.modal-open {
-      overflow: hidden;
-    }
-
-    button:focus-visible,
-    a:focus-visible,
-    input:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 2px;
-    }
-
-    .container {
-      width: 100%;
-      max-width: 520px;
-      margin: 0 auto;
-      padding: 14px 16px 32px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
-
-    /* Header */
-    .header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 4px 2px;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 11px;
-      min-width: 0;
-    }
-
-    .brand-icon {
-      width: 44px;
-      height: 44px;
-      border-radius: 12px;
-      box-shadow: 0 8px 20px rgba(14, 165, 233, 0.25);
-      flex-shrink: 0;
-      object-fit: cover;
-    }
-
-    .brand-text {
-      min-width: 0;
-    }
-
-    .brand-text h1 {
-      margin: 0;
-      font-size: 20px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-      line-height: 1.15;
-    }
-
-    .brand-text p {
-      margin: 2px 0 0;
-      font-size: 12px;
-      color: var(--text-secondary);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .header-actions {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      flex-shrink: 0;
-    }
-
-    .pill-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      height: 34px;
-      padding: 0 11px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      color: var(--text);
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: transform 0.12s ease, border-color 0.2s ease;
-    }
-
-    .pill-btn:active {
-      transform: scale(0.95);
-    }
-
-    .status-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--warn);
-      box-shadow: 0 0 8px var(--warn);
-    }
-
-    .status-dot.online {
-      background: var(--success);
-      box-shadow: 0 0 8px var(--success);
-    }
-
-    .status-dot.offline {
-      background: var(--danger);
-      box-shadow: 0 0 8px var(--danger);
-    }
-
-    /* Install Banner */
-    .install-banner {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 12px 14px;
-      border-radius: var(--radius-md);
-      background: linear-gradient(135deg, rgba(79, 70, 229, 0.22), rgba(14, 165, 233, 0.18));
-      border: 1px solid rgba(56, 189, 248, 0.32);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-    }
-
-    .install-banner.hidden {
-      display: none;
-    }
-
-    .install-banner-copy {
-      min-width: 0;
-    }
-
-    .install-banner-copy strong {
-      display: block;
-      font-size: 13.5px;
-      font-weight: 700;
-      margin-bottom: 2px;
-    }
-
-    .install-banner-copy span {
-      display: block;
-      font-size: 12px;
-      color: var(--text-secondary);
-      line-height: 1.3;
-    }
-
-    .install-banner-btns {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-shrink: 0;
-    }
-
-    .btn-mini {
-      height: 32px;
-      padding: 0 12px;
-      border-radius: 999px;
-      border: none;
-      background: var(--accent-grad);
-      color: #fff;
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    .btn-close {
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      border: none;
-      background: rgba(255, 255, 255, 0.08);
-      color: var(--text-secondary);
-      font-size: 16px;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    /* Platform strip */
-    .platforms {
-      display: flex;
-      gap: 7px;
-      overflow-x: auto;
-      padding: 2px 0;
-      scrollbar-width: none;
-      -ms-overflow-style: none;
-    }
-
-    .platforms::-webkit-scrollbar {
-      display: none;
-    }
-
-    @media (min-width: 480px) {
-      .platforms {
-        flex-wrap: wrap;
-        overflow-x: visible;
-      }
-    }
-
-    .platform-chip {
-      flex-shrink: 0;
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--text-secondary);
-      padding: 6px 11px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid var(--border);
-    }
-
-    /* Cards */
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 16px;
-      box-shadow: var(--shadow);
-      backdrop-filter: blur(22px);
-      -webkit-backdrop-filter: blur(22px);
-    }
-
-    .input-label-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 10px;
-      gap: 8px;
-    }
-
-    .input-label {
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--text-secondary);
-    }
-
-    .detected-badge {
-      font-size: 11px;
-      font-weight: 700;
-      padding: 3px 9px;
-      border-radius: 999px;
-      background: rgba(56, 189, 248, 0.16);
-      color: var(--accent);
-      border: 1px solid rgba(56, 189, 248, 0.3);
-    }
-
-    .detected-badge.hidden {
-      display: none;
-    }
-
-    .input-wrap {
-      position: relative;
-      display: flex;
-      align-items: center;
-      background: rgba(8, 10, 24, 0.72);
-      border: 1.5px solid var(--border);
-      border-radius: var(--radius-md);
-      padding: 4px 6px 4px 12px;
-      transition: border-color 0.2s ease, box-shadow 0.2s ease;
-    }
-
-    .input-wrap:focus-within {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16);
-    }
-
-    .url-input {
-      width: 100%;
-      border: none;
-      outline: none;
-      background: transparent;
-      color: var(--text);
-      font-size: 16px;
-      padding: 10px 6px 10px 0;
-    }
-
-    .url-input::placeholder {
-      color: var(--text-muted);
-    }
-
-    .input-tools {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      flex-shrink: 0;
-    }
-
-    .tool-btn {
-      height: 34px;
-      padding: 0 11px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: rgba(255, 255, 255, 0.06);
-      color: var(--text);
-      font-size: 12.5px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-
-    .tool-btn.clear-btn {
-      width: 32px;
-      padding: 0;
-      color: var(--text-secondary);
-    }
-
-    .tool-btn.hidden {
-      display: none;
-    }
-
-    .primary-btn {
-      width: 100%;
-      margin-top: 12px;
-      height: 50px;
-      border: none;
-      border-radius: var(--radius-md);
-      background: var(--accent-grad);
-      color: #fff;
-      font-size: 15.5px;
-      font-weight: 700;
-      letter-spacing: -0.01em;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      box-shadow: 0 10px 26px rgba(14, 165, 233, 0.32);
-      transition: transform 0.12s ease, opacity 0.2s ease;
-      text-decoration: none;
-    }
-
-    .primary-btn:active {
-      transform: scale(0.985);
-    }
-
-    .primary-btn:disabled {
-      opacity: 0.55;
-      cursor: not-allowed;
-    }
-
-    .primary-btn.success-btn {
-      background: linear-gradient(135deg, #059669 0%, #10b981 60%, #14b8a6 100%);
-      box-shadow: 0 10px 26px rgba(16, 185, 129, 0.34);
-    }
-
-    .secondary-btn {
-      width: 100%;
-      margin-top: 10px;
-      height: 44px;
-      border-radius: var(--radius-md);
-      border: 1px solid var(--border);
-      background: rgba(255, 255, 255, 0.05);
-      color: var(--text);
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      text-decoration: none;
-    }
-
-    .secondary-btn.danger-outline {
-      border-color: rgba(244, 63, 94, 0.38);
-      color: #fda4af;
-      background: rgba(244, 63, 94, 0.08);
-    }
-
-    /* Alert / Error */
-    .alert {
-      padding: 13px 14px;
-      border-radius: var(--radius-md);
-      font-size: 13.5px;
-      line-height: 1.45;
-      display: flex;
-      align-items: flex-start;
-      gap: 10px;
-    }
-
-    .alert.hidden {
-      display: none;
-    }
-
-    .alert.error {
-      background: var(--danger-bg);
-      border: 1px solid rgba(244, 63, 94, 0.36);
-      color: #fecdd3;
-    }
-
-    /* Spinner */
-    .spinner {
-      width: 18px;
-      height: 18px;
-      border: 2.5px solid rgba(255, 255, 255, 0.28);
-      border-top-color: #fff;
-      border-radius: 50%;
-      animation: spin 0.75s linear infinite;
-      flex-shrink: 0;
-    }
-
-    .spinner.hidden {
-      display: none;
-    }
-
-    @keyframes spin {
-      to { transform: rotate(360deg); }
-    }
-
-    /* Preview Card */
-    .preview-card.hidden,
-    .progress-card.hidden,
-    .ready-card.hidden,
-    .history-section.hidden {
-      display: none;
-    }
-
-    .preview-header {
-      display: flex;
-      gap: 12px;
-      align-items: flex-start;
-    }
-
-    .thumb-box {
-      position: relative;
-      width: 112px;
-      height: 76px;
-      border-radius: 12px;
-      overflow: hidden;
-      background: linear-gradient(135deg, #1e1b4b, #0c4a6e);
-      flex-shrink: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border: 1px solid var(--border);
-    }
-
-    .thumb-box img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      display: block;
-    }
-
-    .thumb-duration {
-      position: absolute;
-      right: 5px;
-      bottom: 5px;
-      padding: 2px 6px;
-      border-radius: 6px;
-      background: rgba(0, 0, 0, 0.76);
-      font-size: 11px;
-      font-weight: 700;
-      color: #fff;
-    }
-
-    .preview-meta {
-      min-width: 0;
-      flex: 1;
-    }
-
-    .preview-platform {
-      display: inline-block;
-      font-size: 11px;
-      font-weight: 700;
-      color: var(--accent);
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      margin-bottom: 4px;
-    }
-
-    .preview-title {
-      margin: 0;
-      font-size: 15px;
-      font-weight: 700;
-      line-height: 1.3;
-      overflow-wrap: anywhere;
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
-    }
-
-    .preview-uploader {
-      margin: 4px 0 0;
-      font-size: 12.5px;
-      color: var(--text-secondary);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .formats-title {
-      margin: 14px 0 8px;
-      font-size: 12.5px;
-      font-weight: 600;
-      color: var(--text-secondary);
-    }
-
-    .formats-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
-    }
-
-    .format-pill {
-      padding: 10px 11px;
-      border-radius: var(--radius-sm);
-      border: 1.5px solid var(--border);
-      background: rgba(255, 255, 255, 0.03);
-      color: var(--text);
-      text-align: left;
-      cursor: pointer;
-      transition: border-color 0.15s ease, background 0.15s ease;
-    }
-
-    .format-pill.selected {
-      border-color: var(--accent);
-      background: rgba(56, 189, 248, 0.14);
-    }
-
-    .format-pill strong {
-      display: block;
-      font-size: 13.5px;
-      font-weight: 700;
-    }
-
-    .format-pill span {
-      display: block;
-      margin-top: 2px;
-      font-size: 11.5px;
-      color: var(--text-secondary);
-    }
-
-    /* Progress */
-    .progress-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 10px;
-      gap: 8px;
-    }
-
-    .progress-stage {
-      font-size: 14px;
-      font-weight: 700;
-    }
-
-    .progress-pct {
-      font-size: 14px;
-      font-weight: 700;
-      color: var(--accent);
-      font-variant-numeric: tabular-nums;
-    }
-
-    .progress-track {
-      width: 100%;
-      height: 10px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.08);
-      overflow: hidden;
-    }
-
-    .progress-fill {
-      height: 100%;
-      width: 0%;
-      border-radius: 999px;
-      background: var(--accent-grad);
-      transition: width 0.25s ease;
-    }
-
-    .progress-sub {
-      margin-top: 8px;
-      font-size: 12px;
-      color: var(--text-secondary);
-      display: flex;
-      justify-content: space-between;
-    }
-
-    /* Ready card */
-    .ready-card {
-      border-color: rgba(16, 185, 129, 0.42);
-      background: linear-gradient(180deg, rgba(16, 185, 129, 0.14), rgba(20, 24, 48, 0.86));
-    }
-
-    .ready-title {
-      font-size: 15px;
-      font-weight: 700;
-      margin: 0 0 4px;
-      color: #a7f3d0;
-    }
-
-    .ready-hint {
-      margin: 0;
-      font-size: 12.5px;
-      color: var(--text-secondary);
-      line-height: 1.4;
-    }
-
-    .ios-save-tip {
-      margin-top: 10px;
-      padding: 10px 12px;
-      border-radius: var(--radius-sm);
-      background: rgba(255, 255, 255, 0.05);
-      font-size: 12px;
-      color: var(--text-secondary);
-      line-height: 1.45;
-    }
-
-    /* History */
-    .section-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 2px;
-      margin-bottom: 8px;
-    }
-
-    .section-head h2 {
-      margin: 0;
-      font-size: 14px;
-      font-weight: 700;
-      color: var(--text-secondary);
-    }
-
-    .link-btn {
-      border: none;
-      background: none;
-      color: var(--accent);
-      font-size: 12.5px;
-      font-weight: 600;
-      cursor: pointer;
-      padding: 4px;
-    }
-
-    .history-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .history-item {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 10px 12px;
-      border-radius: var(--radius-md);
-      background: var(--surface);
-      border: 1px solid var(--border);
-      cursor: pointer;
-      text-align: left;
-      color: var(--text);
-      width: 100%;
-    }
-
-    .history-item img, .history-fallback {
-      width: 48px;
-      height: 36px;
-      border-radius: 8px;
-      object-fit: cover;
-      flex-shrink: 0;
-      background: rgba(56, 189, 248, 0.14);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 16px;
-    }
-
-    .history-info {
-      min-width: 0;
-      flex: 1;
-    }
-
-    .history-info strong {
-      display: block;
-      font-size: 13.5px;
-      font-weight: 600;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .history-info span {
-      display: block;
-      font-size: 11.5px;
-      color: var(--text-secondary);
-      margin-top: 2px;
-    }
-
-    /* Footer actions */
-    .footer-actions {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-      margin-top: 4px;
-    }
-
-    .footer-card-btn {
-      padding: 12px;
-      border-radius: var(--radius-md);
-      border: 1px solid var(--border);
-      background: rgba(255, 255, 255, 0.03);
-      color: var(--text);
-      font-size: 12.5px;
-      font-weight: 600;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 7px;
-    }
-
-    .footer-note {
-      text-align: center;
-      font-size: 11.5px;
-      color: var(--text-muted);
-      margin-top: 4px;
-    }
-
-    .footer-note a {
-      color: var(--accent);
-      text-decoration: none;
-    }
-
-    /* Modal Sheet */
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(2, 6, 23, 0.72);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      display: flex;
-      align-items: flex-end;
-      justify-content: center;
-      z-index: 100;
-      padding: 12px;
-    }
-
-    .modal-backdrop.hidden {
-      display: none;
-    }
-
-    .modal-sheet {
-      width: 100%;
-      max-width: 500px;
-      background: #131833;
-      border: 1px solid var(--border);
-      border-radius: 24px;
-      padding: 20px 18px calc(20px + env(safe-area-inset-bottom, 0px));
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
-    }
-
-    .modal-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 14px;
-    }
-
-    .modal-header h3 {
-      margin: 0;
-      font-size: 17px;
-      font-weight: 700;
-    }
-
-    .step-list {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      margin-bottom: 16px;
-    }
-
-    .step-item {
-      display: flex;
-      gap: 11px;
-      align-items: flex-start;
-      padding: 11px 12px;
-      border-radius: var(--radius-sm);
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid var(--border);
-      font-size: 13.5px;
-      line-height: 1.4;
-    }
-
-    .step-num {
-      width: 24px;
-      height: 24px;
-      border-radius: 50%;
-      background: var(--accent-grad);
-      color: #fff;
-      font-size: 12.5px;
-      font-weight: 700;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-
-    /* Toast */
-    .toast {
-      position: fixed;
-      left: 50%;
-      bottom: calc(24px + env(safe-area-inset-bottom, 0px));
-      transform: translateX(-50%) translateY(20px);
-      background: rgba(15, 23, 42, 0.94);
-      border: 1px solid var(--border-strong);
-      color: #fff;
-      padding: 10px 16px;
-      border-radius: 16px;
-      font-size: 13px;
-      font-weight: 600;
-      max-width: calc(100vw - 32px);
-      white-space: normal;
-      text-align: center;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.2s ease, transform 0.2s ease;
-      z-index: 200;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-    }
-
-    .toast.show {
-      opacity: 1;
-      transform: translateX(-50%) translateY(0);
-    }
-  </style>
+  <link rel="stylesheet" href="/styles.css?v=4" />
 </head>
 <body>
-  <main class="container">
+  <div class="bg-ambient" aria-hidden="true"></div>
+
+  <div class="app-shell">
     <!-- Header -->
     <header class="header">
       <div class="brand">
-        <img class="brand-icon" src="/apple-touch-icon.png" alt="ClipVault" />
+        <img src="/icon-192.png" alt="ClipVault" class="brand-icon" width="44" height="44" />
         <div class="brand-text">
           <h1>ClipVault</h1>
-          <p id="subtitleText">Видео без ограничений</p>
+          <p data-i18n="tagline">Быстрое скачивание видео</p>
         </div>
       </div>
+
       <div class="header-actions">
-        <button id="statusBtn" class="pill-btn" type="button">
-          <span id="statusDot" class="status-dot"></span>
-          <span id="statusLabel">Проверка</span>
+        <div id="statusPill" class="status-pill" title="Server status" aria-live="polite">
+          <span class="status-dot"></span>
+          <span id="statusText" data-i18n="statusChecking">Проверка...</span>
+        </div>
+
+        <div id="quotaPill" class="quota-pill hidden" title="Daily downloads remaining" aria-live="polite">
+          <span class="quota-icon" aria-hidden="true">⚡</span>
+          <span id="quotaText">30/30</span>
+        </div>
+
+        <button id="themeBtn" class="icon-pill-btn" type="button" aria-label="Сменить тему" title="Сменить тему">
+          <span id="themeIcon" aria-hidden="true">☀️</span>
         </button>
-        <button id="langBtn" class="pill-btn" type="button">EN</button>
+
+        <button id="langBtn" class="lang-btn" type="button" aria-label="Switch language">EN</button>
       </div>
     </header>
 
-    <!-- Install PWA Banner -->
-    <section id="installBanner" class="install-banner hidden" aria-label="Install app">
-      <div class="install-banner-copy">
-        <strong id="installBannerTitle">Установить как приложение</strong>
-        <span id="installBannerDesc">Навсегда на экране «Домой», бесплатно и без App Store</span>
-      </div>
-      <div class="install-banner-btns">
-        <button id="installActionBtn" class="btn-mini" type="button">Установить</button>
-        <button id="installDismissBtn" class="btn-close" type="button" aria-label="Закрыть">×</button>
-      </div>
-    </section>
+    <!-- Desktop / Tablet Segmented Nav -->
+    <nav class="nav-tabs" role="tablist" aria-label="Навигация">
+      <button id="tabDownload" class="nav-tab active" type="button" role="tab" aria-selected="true" aria-controls="panelDownload">
+        <span class="nav-icon" aria-hidden="true">⬇</span>
+        <span data-i18n="navDownload">Скачать</span>
+      </button>
+      <button id="tabHistory" class="nav-tab" type="button" role="tab" aria-selected="false" aria-controls="panelHistory">
+        <span class="nav-icon" aria-hidden="true">🕘</span>
+        <span data-i18n="navHistory">История</span>
+        <span id="historyBadge" class="nav-badge hidden">0</span>
+      </button>
+    </nav>
 
-    <!-- Supported Platforms -->
-    <div class="platforms" aria-label="Supported platforms">
-      <span class="platform-chip">TikTok</span>
-      <span class="platform-chip">YouTube</span>
-      <span class="platform-chip">Instagram</span>
-      <span class="platform-chip">X / Twitter</span>
-      <span class="platform-chip">VK</span>
-      <span class="platform-chip">Reddit</span>
-      <span class="platform-chip">Vimeo</span>
-      <span class="platform-chip">+1000</span>
-    </div>
+    <!-- Main Download Panel -->
+    <main id="panelDownload" class="tab-panel" role="tabpanel" aria-labelledby="tabDownload">
+      <!-- Install Banner -->
+      <section id="installBanner" class="install-banner hidden" aria-label="Установить приложение">
+        <div class="install-banner-text">
+          <strong data-i18n="installTitle">Установите ClipVault как приложение</strong>
+          <span id="installBannerDesc" data-i18n="installDesc">Работает на главном экране iPhone и Android без App Store</span>
+        </div>
+        <div class="install-banner-actions">
+          <button id="installBtn" class="btn-chip-primary" type="button" data-i18n="installCta">Установить</button>
+          <button id="dismissInstallBtn" class="btn-chip-ghost" type="button" aria-label="Закрыть">✕</button>
+        </div>
+      </section>
 
-    <!-- URL Input Card -->
-    <section class="card">
-      <div class="input-label-row">
-        <label class="input-label" for="urlInput" id="urlLabel">Ссылка на видео</label>
-        <span id="detectedBadge" class="detected-badge hidden"></span>
+      <!-- Supported Platforms -->
+      <div class="platforms-wrap" aria-label="Поддерживаемые платформы">
+        <span class="platform-pill">TikTok</span>
+        <span class="platform-pill">YouTube</span>
+        <span class="platform-pill">Instagram</span>
+        <span class="platform-pill">X / Twitter</span>
+        <span class="platform-pill">VK</span>
+        <span class="platform-pill">Reddit</span>
+        <span class="platform-pill">Vimeo</span>
+        <span class="platform-pill" data-i18n="moreSites">+1000 сайтов</span>
       </div>
 
-      <div class="input-wrap">
-        <input
-          id="urlInput"
-          class="url-input"
-          type="url"
-          inputmode="url"
-          autocomplete="off"
-          autocorrect="off"
-          autocapitalize="off"
-          spellcheck="false"
-          placeholder="Вставьте ссылку TikTok, YouTube, Reels…"
-        />
-        <div class="input-tools">
-          <button id="clearBtn" class="tool-btn clear-btn hidden" type="button" aria-label="Очистить">×</button>
-          <button id="pasteBtn" class="tool-btn" type="button">Вставить</button>
+      <!-- URL Input Card -->
+      <section class="card">
+        <div class="input-label-row">
+          <label for="urlInput" class="input-label" data-i18n="inputLabel">Ссылка на видео</label>
+          <div class="input-meta-right">
+            <span id="detectedPlatform" class="platform-detected hidden"></span>
+            <label class="auto-toggle" title="Авто-поиск при вставке">
+              <input id="autoSearchToggle" type="checkbox" checked />
+              <span data-i18n="autoSearch">Авто-поиск</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="input-group">
+          <input
+            id="urlInput"
+            class="url-input"
+            type="url"
+            inputmode="url"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            placeholder="https://youtube.com/... или tiktok.com/..."
+            data-i18n-placeholder="inputPlaceholder"
+          />
+          <button id="clearBtn" class="btn-inline btn-clear hidden" type="button" aria-label="Очистить">✕</button>
+          <button id="pasteBtn" class="btn-inline btn-paste" type="button" data-i18n="paste">Вставить</button>
+        </div>
+
+        <div class="primary-actions-row">
+          <button id="extractBtn" class="btn-primary" type="button">
+            <span class="btn-spinner hidden" id="extractSpinner" aria-hidden="true"></span>
+            <span id="extractBtnLabel" data-i18n="findVideo">Найти видео</span>
+          </button>
+          <button id="quickHdBtn" class="btn-quick-hd" type="button" title="Скачать сразу в лучшем качестве (до 1080p)">
+            <span aria-hidden="true">⚡</span>
+            <span data-i18n="quickHd">1080p</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Error Banner -->
+      <section id="errorBox" class="error-box hidden" role="alert">
+        <div class="error-title" id="errorTitle" data-i18n="errorHeading">Ошибка</div>
+        <div class="error-msg" id="errorMsg"></div>
+        <button id="retryBtn" class="btn-retry hidden" type="button" data-i18n="retry">Повторить</button>
+      </section>
+
+      <!-- Shimmering Skeleton Card (while extracting) -->
+      <section id="skeletonCard" class="card skeleton-card hidden" aria-hidden="true">
+        <div class="video-head">
+          <div class="skeleton-box skeleton-thumb"></div>
+          <div class="skeleton-meta">
+            <div class="skeleton-box skeleton-line-xs"></div>
+            <div class="skeleton-box skeleton-line-lg"></div>
+            <div class="skeleton-box skeleton-line-md"></div>
+          </div>
+        </div>
+        <div class="skeleton-box skeleton-line-sm"></div>
+        <div class="formats-grid">
+          <div class="skeleton-box skeleton-fmt"></div>
+          <div class="skeleton-box skeleton-fmt"></div>
+          <div class="skeleton-box skeleton-fmt"></div>
+          <div class="skeleton-box skeleton-fmt"></div>
+        </div>
+        <div class="skeleton-box skeleton-btn"></div>
+      </section>
+
+      <!-- Preview + Format Selection Card -->
+      <section id="previewCard" class="card preview-card hidden">
+        <div class="video-head">
+          <div class="thumb-wrap">
+            <img id="videoThumb" alt="" loading="lazy" referrerpolicy="no-referrer" />
+            <span id="videoDuration" class="duration-badge hidden"></span>
+          </div>
+          <div class="video-meta">
+            <div id="videoPlatform" class="video-platform"></div>
+            <h2 id="videoTitle" class="video-title"></h2>
+            <div id="videoUploader" class="video-uploader"></div>
+          </div>
+        </div>
+
+        <div class="section-heading-row">
+          <span class="section-title" data-i18n="chooseQuality">Выберите качество</span>
+          <button id="shareVideoLinkBtn" class="btn-text-subtle" type="button" data-i18n="copyDirectAppLink">Ссылка ClipVault</button>
+        </div>
+        <div id="formatsGrid" class="formats-grid" role="radiogroup" aria-label="Качество видео"></div>
+
+        <button id="downloadBtn" class="btn-primary" type="button">
+          <span id="downloadBtnLabel" data-i18n="download">Скачать</span>
+        </button>
+      </section>
+
+      <!-- Download Progress Card -->
+      <section id="progressCard" class="card progress-card hidden" aria-live="polite">
+        <div class="progress-head">
+          <span id="progressStage" class="progress-stage" data-i18n="preparing">Подготовка видео...</span>
+          <span id="progressPct" class="progress-pct">0%</span>
+        </div>
+        <progress id="progressBar" class="progress-bar" max="100" value="0"></progress>
+        <div class="progress-meta">
+          <span id="progressStats"></span>
+          <button id="cancelBtn" class="btn-cancel" type="button" data-i18n="cancel">Отмена</button>
+        </div>
+      </section>
+
+      <!-- Ready to Save Card -->
+      <section id="readyCard" class="card ready-card hidden" aria-live="polite">
+        <div class="ready-head">
+          <span class="ready-check" aria-hidden="true">✓</span>
+          <div class="ready-title" data-i18n="fileReadyTitle">Готово к сохранению!</div>
+        </div>
+        <div id="readyDesc" class="ready-desc" data-i18n="fileReadyDesc">
+          Нажмите кнопку ниже, чтобы сохранить файл на телефон.
+        </div>
+        <a id="saveFileLink" class="btn-save" href="#" download>
+          <span id="saveFileLabel" data-i18n="saveToDevice">Сохранить на устройство</span>
+        </a>
+        <div id="iosSaveTip" class="ios-save-tip hidden" data-i18n="iosSaveTip">
+          На iPhone файл сохранится в «Файлы → Загрузки». Откройте его там → Поделиться → «Сохранить видео» для переноса в Фото.
+        </div>
+      </section>
+    </main>
+
+    <!-- History Panel -->
+    <section id="panelHistory" class="tab-panel hidden" role="tabpanel" aria-labelledby="tabHistory">
+      <div class="card history-card">
+        <div class="history-head">
+          <h2 class="section-title" data-i18n="recentLinks">Недавние ссылки</h2>
+          <button id="clearHistoryBtn" class="btn-text-danger hidden" type="button" data-i18n="clearHistory">Очистить всё</button>
+        </div>
+
+        <div class="history-search-wrap">
+          <input
+            id="historySearchInput"
+            class="history-search-input"
+            type="search"
+            autocomplete="off"
+            placeholder="Поиск по истории..."
+            data-i18n-placeholder="historySearchPlaceholder"
+          />
+        </div>
+
+        <div id="historyList" class="history-list"></div>
+        <div id="historyEmpty" class="history-empty hidden">
+          <div class="history-empty-icon" aria-hidden="true">🎬</div>
+          <div class="history-empty-title" data-i18n="historyEmptyTitle">Пока пусто</div>
+          <div class="history-empty-desc" data-i18n="historyEmptyDesc">
+            Ссылки, которые вы найдёте, автоматически сохранятся здесь на вашем устройстве.
+          </div>
         </div>
       </div>
-
-      <button id="extractBtn" class="primary-btn" type="button">
-        <span id="extractSpinner" class="spinner hidden"></span>
-        <span id="extractBtnText">Найти видео</span>
-      </button>
     </section>
 
-    <!-- Error Banner -->
-    <div id="errorBanner" class="alert error hidden" role="alert">
-      <span>⚠️</span>
-      <span id="errorText"></span>
-    </div>
-
-    <!-- Video Preview & Quality Picker -->
-    <section id="previewCard" class="card preview-card hidden">
-      <div class="preview-header">
-        <div class="thumb-box" id="thumbBox">
-          <img id="thumbImg" alt="" referrerpolicy="no-referrer" />
-          <span id="thumbDuration" class="thumb-duration hidden"></span>
-        </div>
-        <div class="preview-meta">
-          <span id="previewPlatform" class="preview-platform"></span>
-          <h2 id="previewTitle" class="preview-title"></h2>
-          <p id="previewUploader" class="preview-uploader"></p>
-        </div>
+    <!-- Footer Actions -->
+    <footer class="footer">
+      <div class="footer-actions">
+        <button id="shareAppBtn" class="btn-footer" type="button" data-i18n="shareWithFriends">Поделиться с друзьями</button>
+        <button id="howToInstallBtn" class="btn-footer" type="button" data-i18n="howToInstall">Установка и Shortcuts</button>
       </div>
-
-      <div class="formats-title" id="formatsTitle">Выберите качество</div>
-      <div id="formatsGrid" class="formats-grid"></div>
-
-      <button id="downloadBtn" class="primary-btn" type="button">
-        <span id="downloadSpinner" class="spinner hidden"></span>
-        <span id="downloadBtnText">Скачать</span>
-      </button>
-    </section>
-
-    <!-- Live Job Progress -->
-    <section id="progressCard" class="card progress-card hidden">
-      <div class="progress-top">
-        <span id="progressStage" class="progress-stage">Подготовка загрузки…</span>
-        <span id="progressPct" class="progress-pct">0%</span>
+      <div class="footer-note" data-i18n="footerNote">
+        Без регистрации и рекламы · Безопасные токены загрузки · Файлы удаляются сразу после передачи
       </div>
-      <div class="progress-track">
-        <div id="progressFill" class="progress-fill"></div>
-      </div>
-      <div class="progress-sub">
-        <span id="progressSpeed"></span>
-        <span id="progressEta"></span>
-      </div>
-      <button id="cancelJobBtn" class="secondary-btn danger-outline" type="button">Отменить</button>
-    </section>
+    </footer>
+  </div>
 
-    <!-- File Ready / Download Action -->
-    <section id="readyCard" class="card ready-card hidden">
-      <h3 id="readyTitle" class="ready-title">Готово к сохранению!</h3>
-      <p id="readyHint" class="ready-hint">Видео обработано! Нажмите кнопку ниже, чтобы сохранить его на устройство.</p>
-      <a id="saveFileLink" class="primary-btn success-btn" href="#" download>
-        <span id="saveFileText">Сохранить на устройство</span>
-      </a>
-      <div id="iosSaveTip" class="ios-save-tip"></div>
-    </section>
+  <!-- Mobile Bottom Navigation Bar -->
+  <nav class="mobile-bottom-nav" aria-label="Нижняя навигация">
+    <button id="mobileTabDownload" class="mobile-nav-btn active" type="button">
+      <span class="mobile-nav-icon" aria-hidden="true">⬇</span>
+      <span class="mobile-nav-label" data-i18n="navDownload">Скачать</span>
+    </button>
+    <button id="mobileTabHistory" class="mobile-nav-btn" type="button">
+      <span class="mobile-nav-icon" aria-hidden="true">🕘</span>
+      <span class="mobile-nav-label" data-i18n="navHistory">История</span>
+      <span id="mobileHistoryBadge" class="mobile-nav-badge hidden">0</span>
+    </button>
+    <button id="mobileInstallQuick" class="mobile-nav-btn" type="button">
+      <span class="mobile-nav-icon" aria-hidden="true">📲</span>
+      <span class="mobile-nav-label" data-i18n="navInstall">На экран</span>
+    </button>
+  </nav>
 
-    <!-- Recent History -->
-    <section id="historySection" class="history-section hidden">
-      <div class="section-head">
-        <h2 id="historyHeading">Недавние ссылки</h2>
-        <button id="clearHistoryBtn" class="link-btn" type="button">Очистить</button>
-      </div>
-      <div id="historyList" class="history-list"></div>
-    </section>
-
-    <!-- Footer Share & Install Actions -->
-    <div class="footer-actions">
-      <button id="shareAppBtn" class="footer-card-btn" type="button">
-        <span>📤</span>
-        <span id="shareAppLabel">Поделиться с друзьями</span>
-      </button>
-      <button id="openInstallGuideBtn" class="footer-card-btn" type="button">
-        <span>📲</span>
-        <span id="openInstallLabel">Как установить</span>
-      </button>
-    </div>
-
-    <p class="footer-note">
-      ClipVault Web App · <span id="footerPrivacy">Бесплатно и навсегда</span> · <a href="https://t.me/Sto1xx" target="_blank" rel="noopener">@Sto1xx</a>
-    </p>
-  </main>
-
-  <!-- Install Guide Modal -->
+  <!-- Install & Shortcuts Guide Modal -->
   <div id="installModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-    <div class="modal-sheet">
-      <div class="modal-header">
-        <h3 id="modalTitle">Как установить ClipVault на iPhone</h3>
-        <button id="modalCloseBtn" class="btn-close" type="button" aria-label="Закрыть">×</button>
+    <div class="modal">
+      <h3 id="modalTitle" data-i18n="modalTitle">Как установить ClipVault</h3>
+
+      <div class="modal-section-label" data-i18n="modalIosHeader">iPhone / iPad (Safari)</div>
+      <ol class="steps">
+        <li>
+          <span class="step-num">1</span>
+          <span data-i18n="step1">Откройте эту страницу в <strong>Safari</strong> и нажмите кнопку <strong>«Поделиться»</strong> (квадрат со стрелкой вверх).</span>
+        </li>
+        <li>
+          <span class="step-num">2</span>
+          <span data-i18n="step2">Пролистайте вниз и выберите <strong>«На экран «Домой»»</strong> (Add to Home Screen).</span>
+        </li>
+        <li>
+          <span class="step-num">3</span>
+          <span data-i18n="step3">Нажмите <strong>«Добавить»</strong> — иконка ClipVault появится на экране навсегда без App Store.</span>
+        </li>
+      </ol>
+
+      <div class="modal-section-label" data-i18n="modalShortcutsHeader">Быстрый шаринг (Android и iOS Shortcuts)</div>
+      <p class="modal-hint" data-i18n="modalShortcutsDesc">
+        На Android после установки PWA ClipVault сразу появится в системном меню «Поделиться». На iPhone можно создать команду в «Быстрых командах» (Shortcuts): «Открыть URL» с адресом ниже:
+      </p>
+      <div class="shortcut-copy-row">
+        <code id="shortcutTemplate" class="shortcut-code">https://clipvault-go.duckdns.org/?url=</code>
+        <button id="copyShortcutBtn" class="btn-chip-primary" type="button" data-i18n="copy">Копировать</button>
       </div>
-      <div id="modalSteps" class="step-list"></div>
-      <button id="modalShareBtn" class="primary-btn" type="button">Отправить ссылку друзьям</button>
+
+      <button id="closeModalBtn" class="btn-primary modal-close-btn" type="button" data-i18n="gotIt">Понятно</button>
     </div>
   </div>
 
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <!-- Toast -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script>
-    (() => {
-      "use strict";
-
-      const I18N = {
-        ru: {
-          pageTitle: "ClipVault — Скачать видео",
-          subtitle: "Видео без ограничений",
-          checking: "Проверка",
-          online: "Онлайн",
-          waking: "Пробуждение",
-          offline: "Офлайн",
-          installTitle: "Установить как приложение",
-          installDescIos: "Навсегда на экране «Домой», бесплатно и без App Store",
-          installDescAndroid: "Быстрый запуск с главного экрана телефона",
-          installBtn: "Установить",
-          urlLabel: "Ссылка на видео",
-          urlPlaceholder: "Вставьте ссылку TikTok, YouTube, Reels…",
-          paste: "Вставить",
-          findVideo: "Найти видео",
-          searching: "Ищем видео…",
-          chooseQuality: "Выберите качество",
-          downloadBtn: "Скачать",
-          preparingBtn: "Запускаем…",
-          cancel: "Отменить",
-          stageDownloading: "Загрузка видео на сервер…",
-          stageMerging: "Сборка MP4 / MP3 для iPhone…",
-          stageStarting: "Подготовка загрузки…",
-          readyTitle: "Готово к сохранению!",
-          readyHintDirect: "Нажмите кнопку ниже, чтобы скачать видео прямо на устройство.",
-          readyHintJob: "Видео обработано! Нажмите кнопку ниже, чтобы сохранить его на устройство.",
-          saveFile: "Сохранить на устройство",
-          saveAgain: "Скачать ещё раз",
-          savingStarted: "Сохранение началось…",
-          iosSaveTipSafari: "На iPhone: после скачивания нажмите синюю стрелку ↓ в адресной строке Safari → «Загрузки» → откройте видео → «Поделиться» → <strong>«Сохранить видео»</strong> (в Фото).",
-          iosSaveTipStandalone: "На iPhone: видео сохранится в приложение <strong>«Файлы» → «Загрузки»</strong>. Откройте его там и нажмите «Поделиться» → <strong>«Сохранить видео»</strong>, чтобы добавить в Фото.",
-          historyHeading: "Недавние ссылки",
-          clear: "Очистить",
-          shareFriends: "Поделиться с друзьями",
-          howToInstall: "Как установить",
-          footerPrivacy: "Бесплатно и навсегда",
-          shareTitle: "ClipVault — Скачать видео",
-          shareText: "Бесплатное веб-приложение для скачивания видео с TikTok, YouTube, Instagram и др. Открой в Safari и добавь на экран «Домой»!",
-          copiedLink: "Ссылка скопирована — отправь друзьям!",
-          copyPrompt: "Скопируйте ссылку:",
-          pasted: "Ссылка вставлена",
-          clipboardDenied: "Нажмите в поле ввода и выберите «Вставить»",
-          invalidUrl: "Вставьте корректную ссылку (http:// или https://)",
-          networkError: "Не удалось связаться с сервером. Попробуйте ещё раз.",
-          timeoutError: "Сервер отвечает слишком долго. Попробуйте ещё раз.",
-          rateLimitError: "Слишком много запросов. Подождите {sec} сек.",
-          serverGatewayError: "Сервер временно недоступен. Попробуйте через пару секунд.",
-          jobCancelled: "Загрузка отменена.",
-          modalTitleIos: "Как установить ClipVault на iPhone",
-          modalTitleOther: "Как установить ClipVault на телефон",
-          modalShareBtn: "Отправить ссылку друзьям",
-          iosSteps: [
-            "Откройте этот сайт в браузере <strong>Safari</strong> на iPhone.",
-            "Нажмите кнопку <strong>«Поделиться»</strong> (квадрат со стрелкой вверх внизу экрана).",
-            "Прокрутите меню вниз и выберите <strong>«На экран „Домой“»</strong> → <strong>«Добавить»</strong>.",
-            "Готово! Иконка ClipVault появится на экране iPhone и <strong>никогда не удалится</strong>."
-          ],
-          otherSteps: [
-            "Откройте этот сайт в <strong>Chrome</strong> (Android) или <strong>Safari</strong> (iPhone).",
-            "В меню браузера выберите <strong>«Установить приложение»</strong> или <strong>«Добавить на главный экран»</strong>.",
-            "Иконка ClipVault появится среди приложений и будет работать навсегда бесплатно."
-          ],
-          audioOnly: "Только аудио",
-          bestQualityLabel: "Лучшее качество (MP4)",
-          audioMp3Label: "Только аудио (MP3)",
-          audioM4aLabel: "Только аудио (M4A)",
-          approxPrefix: "~",
-          etaPrefix: "Осталось: ",
-          mb: "МБ",
-          kb: "КБ",
-          perSec: "с",
-          sec: "с",
-          min: "м",
-          closeAria: "Закрыть",
-          clearAria: "Очистить",
-          errorCodes: {
-            INVALID_URL: "Некорректная ссылка. Поддерживаются только http:// и https://.",
-            UNSUPPORTED_URL: "Эта ссылка, платформа или прямой эфир не поддерживаются.",
-            BOT_CHECK: "Платформа временно запросила проверку на бота. Попробуйте чуть позже.",
-            PRIVATE_VIDEO: "Это приватное видео или оно требует входа в аккаунт.",
-            GEO_BLOCKED: "Видео недоступно в регионе сервера.",
-            TOO_LONG: "Видео слишком длинное (максимум 20 минут).",
-            SERVER_BUSY: "Сервер сейчас занят другой загрузкой. Попробуйте через пару секунд.",
-            RATE_LIMITED: "Слишком много запросов. Подождите немного.",
-            UNAUTHORIZED: "Сервер требует API-ключ.",
-            JOB_NOT_FOUND: "Файл уже устарел — нажмите «Скачать» ещё раз.",
-            JOB_NOT_READY: "Файл ещё обрабатывается на сервере.",
-            EXTRACTION_FAILED: "Не удалось получить информацию о видео по этой ссылке.",
-            DOWNLOAD_FAILED: "Не удалось скачать видео. Попробуйте другое качество."
-          }
-        },
-        en: {
-          pageTitle: "ClipVault — Video Downloader",
-          subtitle: "Save videos without limits",
-          checking: "Checking",
-          online: "Online",
-          waking: "Waking up",
-          offline: "Offline",
-          installTitle: "Install as an App",
-          installDescIos: "Add to Home Screen — free forever, never expires",
-          installDescAndroid: "Instant access from your home screen",
-          installBtn: "Install",
-          urlLabel: "Video link",
-          urlPlaceholder: "Paste TikTok, YouTube, Instagram Reels link…",
-          paste: "Paste",
-          findVideo: "Find Video",
-          searching: "Finding video…",
-          chooseQuality: "Choose quality",
-          downloadBtn: "Download",
-          preparingBtn: "Preparing…",
-          cancel: "Cancel",
-          stageDownloading: "Downloading video on server…",
-          stageMerging: "Preparing iPhone-compatible MP4 / MP3…",
-          stageStarting: "Starting download…",
-          readyTitle: "Ready to save!",
-          readyHintDirect: "Tap the button below to download the video to your device.",
-          readyHintJob: "Your file is ready! Tap the button below to save it to your device.",
-          saveFile: "Save to Device",
-          saveAgain: "Download again",
-          savingStarted: "Download started…",
-          iosSaveTipSafari: "On iPhone: tap the blue ↓ icon in Safari → Downloads → open the video → Share → <strong>Save Video</strong> (to Photos).",
-          iosSaveTipStandalone: "On iPhone: the file saves to the <strong>Files app → Downloads</strong>. Open it there and tap Share → <strong>Save Video</strong> to add to Photos.",
-          historyHeading: "Recent links",
-          clear: "Clear",
-          shareFriends: "Share with friends",
-          howToInstall: "How to install",
-          footerPrivacy: "Free forever",
-          shareTitle: "ClipVault — Video Downloader",
-          shareText: "Free web app to download videos from TikTok, YouTube, Instagram & 1000+ sites. Open in Safari and Add to Home Screen!",
-          copiedLink: "Link copied — send it to your friends!",
-          copyPrompt: "Copy link:",
-          pasted: "Link pasted",
-          clipboardDenied: "Tap the input field and choose Paste",
-          invalidUrl: "Please enter a valid http:// or https:// link",
-          networkError: "Could not reach the server. Please try again.",
-          timeoutError: "The server took too long to respond. Please try again.",
-          rateLimitError: "Too many requests. Please wait {sec}s.",
-          serverGatewayError: "Server temporarily unavailable. Please try again shortly.",
-          jobCancelled: "Download cancelled.",
-          modalTitleIos: "Install ClipVault on iPhone",
-          modalTitleOther: "Install ClipVault on your phone",
-          modalShareBtn: "Send link to friends",
-          iosSteps: [
-            "Open this site in <strong>Safari</strong> on your iPhone.",
-            "Tap the <strong>Share</strong> button (square with up arrow at the bottom).",
-            "Scroll down and tap <strong>Add to Home Screen</strong> → <strong>Add</strong>.",
-            "Done! ClipVault will stay on your Home Screen <strong>forever</strong> without expiring."
-          ],
-          otherSteps: [
-            "Open this site in <strong>Chrome</strong> (Android) or <strong>Safari</strong> (iPhone).",
-            "Open browser menu and tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.",
-            "ClipVault will launch full-screen like a native app, free forever."
-          ],
-          audioOnly: "Audio only",
-          bestQualityLabel: "Best Quality (MP4)",
-          audioMp3Label: "Audio Only (MP3)",
-          audioM4aLabel: "Audio Only (M4A)",
-          approxPrefix: "~",
-          etaPrefix: "ETA: ",
-          mb: "MB",
-          kb: "KB",
-          perSec: "s",
-          sec: "s",
-          min: "m",
-          closeAria: "Close",
-          clearAria: "Clear",
-          errorCodes: {
-            INVALID_URL: "Invalid URL. Only http:// and https:// links are supported.",
-            UNSUPPORTED_URL: "This URL, platform, or live stream is not supported.",
-            BOT_CHECK: "The platform temporarily requested bot verification. Try again later.",
-            PRIVATE_VIDEO: "This video is private or requires login.",
-            GEO_BLOCKED: "This video is not available in the server region.",
-            TOO_LONG: "Video is too long (maximum 20 minutes).",
-            SERVER_BUSY: "Server is busy with another download. Please try again shortly.",
-            RATE_LIMITED: "Too many requests. Please wait a moment.",
-            UNAUTHORIZED: "Server requires an API key.",
-            JOB_NOT_FOUND: "File expired — tap Download again.",
-            JOB_NOT_READY: "File is still being processed on the server.",
-            EXTRACTION_FAILED: "Could not fetch video information for this link.",
-            DOWNLOAD_FAILED: "Failed to download video. Try another quality."
-          }
-        }
-      };
-
-      const HISTORY_KEY = "clipvault_web_history_v1";
-      const LANG_KEY = "clipvault_web_lang_v1";
-      const INSTALL_DISMISSED_KEY = "clipvault_install_dismissed_v1";
-
-      function storageGet(key) {
-        try { return localStorage.getItem(key); } catch { return null; }
-      }
-      function storageSet(key, val) {
-        try { localStorage.setItem(key, val); } catch {}
-      }
-      function storageRemove(key) {
-        try { localStorage.removeItem(key); } catch {}
-      }
-
-      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-      const isStandalone = window.matchMedia("(display-mode: standalone)").matches ||
-        window.navigator.standalone === true;
-
-      const storedLang = storageGet(LANG_KEY);
-      let lang = (storedLang === "ru" || storedLang === "en")
-        ? storedLang
-        : ((navigator.language || "ru").toLowerCase().startsWith("ru") ? "ru" : "en");
-
-      let deferredInstallPrompt = null;
-      let currentExtract = null;
-      let selectedFormatId = "best";
-      let activeJobId = null;
-      let pollTimer = null;
-      let pollRetries = 0;
-      let toastTimer = null;
-      let healthCheckSeq = 0;
-      let healthWakeTimer = null;
-      let extractController = null;
-      let extractSeq = 0;
-      let downloadController = null;
-      let downloadSeq = 0;
-      let isExtracting = false;
-      let isDownloading = false;
-      let lastProgressState = null;
-      let readyState = null; // { mode: "direct" | "job", url: string, consumed: boolean }
-      let lastFocusedBeforeModal = null;
-
-      const $ = (id) => document.getElementById(id);
-
-      const els = {
-        subtitleText: $("subtitleText"),
-        statusBtn: $("statusBtn"),
-        statusDot: $("statusDot"),
-        statusLabel: $("statusLabel"),
-        langBtn: $("langBtn"),
-        installBanner: $("installBanner"),
-        installBannerTitle: $("installBannerTitle"),
-        installBannerDesc: $("installBannerDesc"),
-        installActionBtn: $("installActionBtn"),
-        installDismissBtn: $("installDismissBtn"),
-        urlLabel: $("urlLabel"),
-        detectedBadge: $("detectedBadge"),
-        urlInput: $("urlInput"),
-        clearBtn: $("clearBtn"),
-        pasteBtn: $("pasteBtn"),
-        extractBtn: $("extractBtn"),
-        extractSpinner: $("extractSpinner"),
-        extractBtnText: $("extractBtnText"),
-        errorBanner: $("errorBanner"),
-        errorText: $("errorText"),
-        previewCard: $("previewCard"),
-        thumbBox: $("thumbBox"),
-        thumbImg: $("thumbImg"),
-        thumbDuration: $("thumbDuration"),
-        previewPlatform: $("previewPlatform"),
-        previewTitle: $("previewTitle"),
-        previewUploader: $("previewUploader"),
-        formatsTitle: $("formatsTitle"),
-        formatsGrid: $("formatsGrid"),
-        downloadBtn: $("downloadBtn"),
-        downloadSpinner: $("downloadSpinner"),
-        downloadBtnText: $("downloadBtnText"),
-        progressCard: $("progressCard"),
-        progressStage: $("progressStage"),
-        progressPct: $("progressPct"),
-        progressFill: $("progressFill"),
-        progressSpeed: $("progressSpeed"),
-        progressEta: $("progressEta"),
-        cancelJobBtn: $("cancelJobBtn"),
-        readyCard: $("readyCard"),
-        readyTitle: $("readyTitle"),
-        readyHint: $("readyHint"),
-        saveFileLink: $("saveFileLink"),
-        saveFileText: $("saveFileText"),
-        iosSaveTip: $("iosSaveTip"),
-        historySection: $("historySection"),
-        historyHeading: $("historyHeading"),
-        clearHistoryBtn: $("clearHistoryBtn"),
-        historyList: $("historyList"),
-        shareAppBtn: $("shareAppBtn"),
-        shareAppLabel: $("shareAppLabel"),
-        openInstallGuideBtn: $("openInstallGuideBtn"),
-        openInstallLabel: $("openInstallLabel"),
-        footerPrivacy: $("footerPrivacy"),
-        installModal: $("installModal"),
-        modalTitle: $("modalTitle"),
-        modalSteps: $("modalSteps"),
-        modalCloseBtn: $("modalCloseBtn"),
-        modalShareBtn: $("modalShareBtn"),
-        toast: $("toast")
-      };
-
-      const t = (key) => (I18N[lang] && I18N[lang][key]) || I18N.ru[key] || key;
-
-      function showToast(msg) {
-        els.toast.textContent = msg;
-        els.toast.classList.add("show");
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => els.toast.classList.remove("show"), 2800);
-      }
-
-      function safeHttpUrl(raw, { rejectSelfOrigin = false } = {}) {
-        if (typeof raw !== "string" || !raw.trim()) return null;
-        try {
-          const parsed = new URL(raw.trim());
-          if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
-          if (!parsed.hostname) return null;
-          if (rejectSelfOrigin && parsed.origin === window.location.origin) return null;
-          return parsed.href;
-        } catch {
-          return null;
-        }
-      }
-
-      function extractFirstUrl(raw) {
-        if (!raw) return null;
-        const match = raw.match(/https?:\/\/[^\s<>"'\])]+/i);
-        if (!match) return null;
-        return safeHttpUrl(match[0].replace(/[.,!?;:]+$/, ""));
-      }
-
-      function detectPlatform(url) {
-        const safe = safeHttpUrl(url);
-        if (!safe) return null;
-        const host = new URL(safe).hostname.toLowerCase();
-        const isHost = (d) => host === d || host.endsWith("." + d);
-        if (isHost("tiktok.com")) return "TikTok";
-        if (isHost("youtube.com") || isHost("youtu.be") || isHost("youtube-nocookie.com")) return "YouTube";
-        if (isHost("instagram.com") || isHost("instagr.am")) return "Instagram";
-        if (isHost("twitter.com") || isHost("x.com")) return "X (Twitter)";
-        if (isHost("reddit.com") || isHost("redd.it")) return "Reddit";
-        if (isHost("vk.com") || isHost("vk.ru") || isHost("vkvideo.ru")) return "VK";
-        if (isHost("vimeo.com")) return "Vimeo";
-        if (isHost("pin.it") || isHost("pinterest.com")) return "Pinterest";
-        if (isHost("twitch.tv")) return "Twitch";
-        if (isHost("facebook.com") || isHost("fb.watch")) return "Facebook";
-        return null;
-      }
-
-      function formatDuration(sec) {
-        if (!sec || sec <= 0) return "";
-        const h = Math.floor(sec / 3600);
-        const m = Math.floor((sec % 3600) / 60);
-        const s = Math.floor(sec % 60);
-        if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-        return `${m}:${String(s).padStart(2, "0")}`;
-      }
-
-      function formatBytes(bytes) {
-        if (!bytes || bytes <= 0) return "";
-        if (bytes >= 1024 * 1024) {
-          return `${t("approxPrefix")}${(bytes / (1024 * 1024)).toFixed(1)} ${t("mb")}`;
-        }
-        return `${t("approxPrefix")}${Math.round(bytes / 1024)} ${t("kb")}`;
-      }
-
-      function formatSpeed(bps) {
-        if (!bps || bps <= 0) return "";
-        if (bps >= 1024 * 1024) return `${(bps / (1024 * 1024)).toFixed(1)} ${t("mb")}/${t("perSec")}`;
-        return `${Math.round(bps / 1024)} ${t("kb")}/${t("perSec")}`;
-      }
-
-      function formatEta(sec) {
-        if (sec == null || sec < 0) return "";
-        if (sec >= 60) {
-          return `${t("etaPrefix")}${Math.floor(sec / 60)}${t("min")} ${sec % 60}${t("sec")}`;
-        }
-        return `${t("etaPrefix")}${sec}${t("sec")}`;
-      }
-
-      function localizedFormatLabel(fmt) {
-        if (!fmt) return "";
-        if (fmt.id === "best") return t("bestQualityLabel");
-        if (fmt.id === "audio_mp3") {
-          return (fmt.ext || "").toLowerCase() === "m4a" ? t("audioM4aLabel") : t("audioMp3Label");
-        }
-        return fmt.label || fmt.quality || fmt.id;
-      }
-
-      function resolveApiError(res, body) {
-        if (res.status === 429) {
-          const retryRaw = res.headers.get("retry-after");
-          const retrySec = retryRaw && /^\d+$/.test(retryRaw) ? retryRaw : "30";
-          if (body && body.error_code === "BOT_CHECK") {
-            return (lang === "ru" && body.detail) ? body.detail : t("errorCodes").BOT_CHECK;
-          }
-          return t("rateLimitError").replace("{sec}", retrySec);
-        }
-        if (res.status === 502 || res.status === 503 || res.status === 504) {
-          if (body && body.error_code && t("errorCodes")[body.error_code]) {
-            return (lang === "ru" && body.detail) ? body.detail : t("errorCodes")[body.error_code];
-          }
-          return t("serverGatewayError");
-        }
-        if (body && body.error_code && t("errorCodes")[body.error_code]) {
-          return (lang === "ru" && body.detail) ? body.detail : t("errorCodes")[body.error_code];
-        }
-        if (lang === "ru" && body && typeof body.detail === "string" && body.detail.trim()) {
-          return body.detail;
-        }
-        return `${t("networkError")} (HTTP ${res.status})`;
-      }
-
-      async function fetchJson(url, options = {}, timeoutMs = 45000) {
-        const externalSignal = options.signal;
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(new Error("TIMEOUT")), timeoutMs);
-
-        const onExternalAbort = () => controller.abort(externalSignal.reason || new Error("ABORTED"));
-        if (externalSignal) {
-          if (externalSignal.aborted) {
-            clearTimeout(timer);
-            throw Object.assign(new Error("Aborted"), { name: "AbortError" });
-          }
-          externalSignal.addEventListener("abort", onExternalAbort, { once: true });
-        }
-
-        try {
-          const res = await fetch(url, { ...options, signal: controller.signal });
-          const body = await res.json().catch(() => ({}));
-          if (!res.ok) {
-            throw new Error(resolveApiError(res, body));
-          }
-          return body;
-        } catch (err) {
-          if (controller.signal.aborted) {
-            if (externalSignal && externalSignal.aborted) {
-              throw Object.assign(new Error("Aborted"), { name: "AbortError" });
-            }
-            throw new Error(t("timeoutError"));
-          }
-          throw err;
-        } finally {
-          clearTimeout(timer);
-          if (externalSignal) {
-            externalSignal.removeEventListener("abort", onExternalAbort);
-          }
-        }
-      }
-
-      function renderReadyCardText() {
-        if (!readyState) return;
-        els.readyTitle.textContent = t("readyTitle");
-        els.readyHint.textContent = readyState.mode === "direct" ? t("readyHintDirect") : t("readyHintJob");
-        els.saveFileText.textContent = readyState.consumed ? t("saveAgain") : t("saveFile");
-        els.iosSaveTip.innerHTML = isStandalone ? t("iosSaveTipStandalone") : t("iosSaveTipSafari");
-      }
-
-      function renderProgressText() {
-        if (!lastProgressState) return;
-        const { stage, percent, speed_bps, eta_seconds } = lastProgressState;
-        if (stage === "starting") {
-          els.progressStage.textContent = t("stageStarting");
-        } else if (stage === "merging") {
-          els.progressStage.textContent = t("stageMerging");
-        } else {
-          els.progressStage.textContent = t("stageDownloading");
-        }
-        els.progressPct.textContent = `${percent}%`;
-        els.progressFill.style.width = `${Math.max(4, percent)}%`;
-        els.progressSpeed.textContent = formatSpeed(speed_bps);
-        els.progressEta.textContent = formatEta(eta_seconds);
-      }
-
-      function applyLanguage() {
-        document.documentElement.lang = lang;
-        document.title = t("pageTitle");
-        els.langBtn.textContent = lang === "ru" ? "EN" : "RU";
-        els.subtitleText.textContent = t("subtitle");
-        els.installBannerTitle.textContent = t("installTitle");
-        els.installBannerDesc.textContent = isIOS ? t("installDescIos") : t("installDescAndroid");
-        els.installActionBtn.textContent = t("installBtn");
-        els.installDismissBtn.setAttribute("aria-label", t("closeAria"));
-        els.modalCloseBtn.setAttribute("aria-label", t("closeAria"));
-        els.clearBtn.setAttribute("aria-label", t("clearAria"));
-        els.urlLabel.textContent = t("urlLabel");
-        els.urlInput.placeholder = t("urlPlaceholder");
-        els.pasteBtn.textContent = t("paste");
-        els.extractBtnText.textContent = isExtracting ? t("searching") : t("findVideo");
-        els.formatsTitle.textContent = t("chooseQuality");
-        if (isDownloading) {
-          els.downloadBtnText.textContent = t("preparingBtn");
-        } else {
-          updateDownloadBtnLabel();
-        }
-        els.cancelJobBtn.textContent = t("cancel");
-        els.historyHeading.textContent = t("historyHeading");
-        els.clearHistoryBtn.textContent = t("clear");
-        els.shareAppLabel.textContent = t("shareFriends");
-        els.openInstallLabel.textContent = t("howToInstall");
-        els.footerPrivacy.textContent = t("footerPrivacy");
-        els.modalTitle.textContent = isIOS ? t("modalTitleIos") : t("modalTitleOther");
-        els.modalShareBtn.textContent = t("modalShareBtn");
-        renderModalSteps();
-        renderReadyCardText();
-        renderProgressText();
-        if (currentExtract) renderFormats(currentExtract.formats);
-      }
-
-      function renderModalSteps() {
-        const steps = isIOS ? t("iosSteps") : t("otherSteps");
-        els.modalSteps.innerHTML = steps
-          .map((html, idx) => `<div class="step-item"><span class="step-num">${idx + 1}</span><div>${html}</div></div>`)
-          .join("");
-      }
-
-      function setError(message) {
-        if (!message) {
-          els.errorBanner.classList.add("hidden");
-          els.errorText.textContent = "";
-          return;
-        }
-        els.errorText.textContent = message;
-        els.errorBanner.classList.remove("hidden");
-      }
-
-      function clearReadyCard() {
-        readyState = null;
-        els.readyCard.classList.add("hidden");
-        els.saveFileLink.href = "#";
-      }
-
-      function updateInputUi() {
-        const val = els.urlInput.value.trim();
-        els.clearBtn.classList.toggle("hidden", !val);
-        const extracted = extractFirstUrl(val);
-        const plat = detectPlatform(extracted);
-        if (plat) {
-          els.detectedBadge.textContent = plat;
-          els.detectedBadge.classList.remove("hidden");
-        } else {
-          els.detectedBadge.classList.add("hidden");
-        }
-        if (currentExtract && extracted && extracted !== currentExtract.url) {
-          clearReadyCard();
-        }
-      }
-
-      async function checkHealth() {
-        const seq = ++healthCheckSeq;
-        clearTimeout(healthWakeTimer);
-        els.statusDot.className = "status-dot";
-        els.statusLabel.textContent = t("checking");
-        healthWakeTimer = setTimeout(() => {
-          if (seq === healthCheckSeq) {
-            els.statusLabel.textContent = t("waking");
-          }
-        }, 3500);
-
-        try {
-          await fetchJson("/health", { cache: "no-store" }, 15000);
-          if (seq !== healthCheckSeq) return;
-          clearTimeout(healthWakeTimer);
-          els.statusDot.className = "status-dot online";
-          els.statusLabel.textContent = t("online");
-        } catch {
-          if (seq !== healthCheckSeq) return;
-          clearTimeout(healthWakeTimer);
-          els.statusDot.className = "status-dot offline";
-          els.statusLabel.textContent = t("offline");
-        }
-      }
-
-      function updateDownloadBtnLabel() {
-        if (!currentExtract) {
-          els.downloadBtnText.textContent = t("downloadBtn");
-          return;
-        }
-        const fmt = currentExtract.formats.find((f) => f.id === selectedFormatId) || currentExtract.formats[0];
-        if (!fmt) {
-          els.downloadBtnText.textContent = t("downloadBtn");
-          return;
-        }
-        const ext = (fmt.ext || "mp4").toUpperCase();
-        if (fmt.is_audio_only) {
-          els.downloadBtnText.textContent = `${t("downloadBtn")} ${ext}`;
-        } else if (fmt.id === "best") {
-          els.downloadBtnText.textContent = `${t("downloadBtn")} (${ext})`;
-        } else {
-          els.downloadBtnText.textContent = `${t("downloadBtn")} ${fmt.quality} (${ext})`;
-        }
-      }
-
-      function updateFormatSelectionUi() {
-        const buttons = els.formatsGrid.querySelectorAll(".format-pill");
-        buttons.forEach((btn) => {
-          const isSel = btn.dataset.formatId === selectedFormatId;
-          btn.classList.toggle("selected", isSel);
-          btn.setAttribute("aria-pressed", isSel ? "true" : "false");
-        });
-      }
-
-      function renderFormats(formats) {
-        els.formatsGrid.textContent = "";
-        (formats || []).forEach((fmt) => {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.dataset.formatId = fmt.id;
-          const isSel = fmt.id === selectedFormatId;
-          btn.className = "format-pill" + (isSel ? " selected" : "");
-          btn.setAttribute("aria-pressed", isSel ? "true" : "false");
-
-          const strong = document.createElement("strong");
-          strong.textContent = localizedFormatLabel(fmt);
-
-          const sizeStr = formatBytes(fmt.filesize_approx);
-          const kind = fmt.is_audio_only ? t("audioOnly") : (fmt.ext || "mp4").toUpperCase();
-          const span = document.createElement("span");
-          span.textContent = [kind, sizeStr].filter(Boolean).join(" · ");
-
-          btn.append(strong, span);
-          btn.addEventListener("click", () => {
-            selectedFormatId = fmt.id;
-            updateFormatSelectionUi();
-            updateDownloadBtnLabel();
-            clearReadyCard();
-          });
-          els.formatsGrid.appendChild(btn);
-        });
-      }
-
-      function showPreview(data) {
-        currentExtract = data;
-        selectedFormatId = (data.formats && data.formats[0] && data.formats[0].id) || "best";
-
-        els.previewPlatform.textContent = data.platform_name || data.platform || "";
-        els.previewTitle.textContent = data.title || "Video";
-        els.previewUploader.textContent = data.uploader || "";
-
-        const dur = formatDuration(data.duration);
-        if (dur) {
-          els.thumbDuration.textContent = dur;
-          els.thumbDuration.classList.remove("hidden");
-        } else {
-          els.thumbDuration.classList.add("hidden");
-        }
-
-        const safeThumb = safeHttpUrl(data.thumbnail_url, { rejectSelfOrigin: true });
-        if (safeThumb) {
-          els.thumbImg.style.display = "block";
-          els.thumbImg.src = safeThumb;
-          els.thumbImg.onerror = () => {
-            els.thumbImg.style.display = "none";
-          };
-        } else {
-          els.thumbImg.removeAttribute("src");
-          els.thumbImg.style.display = "none";
-        }
-
-        renderFormats(data.formats || []);
-        updateDownloadBtnLabel();
-        els.previewCard.classList.remove("hidden");
-      }
-
-      function loadHistory() {
-        try {
-          const parsed = JSON.parse(storageGet(HISTORY_KEY) || "[]");
-          if (!Array.isArray(parsed)) return [];
-          return parsed
-            .filter((item) => item && typeof item === "object" && safeHttpUrl(item.url))
-            .map((item) => ({
-              url: safeHttpUrl(item.url),
-              title: typeof item.title === "string" && item.title.trim() ? item.title.trim() : item.url,
-              platform: typeof item.platform === "string" && item.platform.trim() ? item.platform.trim() : "Video",
-              thumbnail: safeHttpUrl(item.thumbnail, { rejectSelfOrigin: true }) || "",
-              ts: Number(item.ts) || 0
-            }))
-            .slice(0, 8);
-        } catch {
-          return [];
-        }
-      }
-
-      function saveToHistory(extract) {
-        const cleanUrl = safeHttpUrl(extract.url);
-        if (!cleanUrl) return;
-        const list = loadHistory().filter((item) => item.url !== cleanUrl);
-        list.unshift({
-          url: cleanUrl,
-          title: extract.title || cleanUrl,
-          platform: extract.platform_name || extract.platform || "Video",
-          thumbnail: safeHttpUrl(extract.thumbnail_url, { rejectSelfOrigin: true }) || "",
-          ts: Date.now()
-        });
-        storageSet(HISTORY_KEY, JSON.stringify(list.slice(0, 8)));
-        renderHistory();
-      }
-
-      function createHistoryFallbackEl() {
-        const div = document.createElement("div");
-        div.className = "history-fallback";
-        div.textContent = "🎬";
-        return div;
-      }
-
-      function renderHistory() {
-        const list = loadHistory();
-        if (!list.length) {
-          els.historySection.classList.add("hidden");
-          return;
-        }
-        els.historySection.classList.remove("hidden");
-        els.historyList.textContent = "";
-        list.forEach((item) => {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "history-item";
-
-          if (item.thumbnail) {
-            const img = document.createElement("img");
-            img.src = item.thumbnail;
-            img.alt = "";
-            img.referrerPolicy = "no-referrer";
-            img.addEventListener("error", () => {
-              img.replaceWith(createHistoryFallbackEl());
-            }, { once: true });
-            btn.appendChild(img);
-          } else {
-            btn.appendChild(createHistoryFallbackEl());
-          }
-
-          const infoDiv = document.createElement("div");
-          infoDiv.className = "history-info";
-          const strong = document.createElement("strong");
-          strong.textContent = item.title;
-          const span = document.createElement("span");
-          span.textContent = item.platform;
-          infoDiv.append(strong, span);
-          btn.appendChild(infoDiv);
-
-          btn.addEventListener("click", () => {
-            els.urlInput.value = item.url;
-            updateInputUi();
-            handleExtract();
-          });
-          els.historyList.appendChild(btn);
-        });
-      }
-
-      function setExtractBusy(busy) {
-        isExtracting = busy;
-        els.extractBtn.disabled = busy;
-        els.extractSpinner.classList.toggle("hidden", !busy);
-        els.extractBtnText.textContent = busy ? t("searching") : t("findVideo");
-      }
-
-      function setDownloadBusy(busy) {
-        isDownloading = busy;
-        els.downloadBtn.disabled = busy;
-        els.downloadSpinner.classList.toggle("hidden", !busy);
-        if (busy) {
-          els.downloadBtnText.textContent = t("preparingBtn");
-        } else {
-          updateDownloadBtnLabel();
-        }
-      }
-
-      async function cancelActiveJob(silent = false) {
-        downloadSeq++;
-        if (downloadController) {
-          downloadController.abort();
-          downloadController = null;
-        }
-        if (pollTimer) {
-          clearTimeout(pollTimer);
-          pollTimer = null;
-        }
-        const jobId = activeJobId;
-        activeJobId = null;
-        lastProgressState = null;
-        pollRetries = 0;
-        els.progressCard.classList.add("hidden");
-        setDownloadBusy(false);
-
-        if (jobId && jobId !== "direct") {
-          try {
-            await fetch(`/api/v1/jobs/${encodeURIComponent(jobId)}`, { method: "DELETE" });
-          } catch {}
-        }
-        if (!silent) {
-          showToast(t("jobCancelled"));
-        }
-      }
-
-      async function handleExtract() {
-        setError("");
-        await cancelActiveJob(true);
-        clearReadyCard();
-
-        const cleanUrl = extractFirstUrl(els.urlInput.value.trim());
-        if (!cleanUrl) {
-          setError(t("invalidUrl"));
-          return;
-        }
-
-        if (extractController) {
-          extractController.abort();
-        }
-        const mySeq = ++extractSeq;
-        extractController = new AbortController();
-
-        els.urlInput.value = cleanUrl;
-        updateInputUi();
-        setExtractBusy(true);
-
-        try {
-          const body = await fetchJson(
-            "/api/v1/extract",
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ url: cleanUrl }),
-              signal: extractController.signal
-            },
-            45000
-          );
-          if (mySeq !== extractSeq) return;
-          showPreview(body);
-          saveToHistory(body);
-          els.statusDot.className = "status-dot online";
-          els.statusLabel.textContent = t("online");
-        } catch (err) {
-          if (err && err.name === "AbortError") return;
-          if (mySeq !== extractSeq) return;
-          els.previewCard.classList.add("hidden");
-          currentExtract = null;
-          setError((err && err.message) || t("networkError"));
-        } finally {
-          if (mySeq === extractSeq) {
-            extractController = null;
-            setExtractBusy(false);
-          }
-        }
-      }
-
-      function showReadyDownload(downloadUrl, mode) {
-        lastProgressState = null;
-        els.progressCard.classList.add("hidden");
-        readyState = { mode, url: downloadUrl, consumed: false };
-        els.saveFileLink.href = downloadUrl;
-        renderReadyCardText();
-        els.iosSaveTip.style.display = isIOS ? "block" : "none";
-        els.readyCard.classList.remove("hidden");
-        els.readyCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      }
-
-      async function pollJob(jobId) {
-        if (activeJobId !== jobId) return;
-        try {
-          const body = await fetchJson(
-            `/api/v1/jobs/${encodeURIComponent(jobId)}`,
-            { cache: "no-store" },
-            15000
-          );
-          if (activeJobId !== jobId) return;
-          pollRetries = 0;
-
-          const pct = Math.max(0, Math.min(100, Math.round(body.percent || 0)));
-          const stage = (body.stage === "merging" || body.status === "merging") ? "merging" : "downloading";
-          lastProgressState = {
-            stage,
-            percent: pct,
-            speed_bps: body.speed_bps,
-            eta_seconds: body.eta_seconds
-          };
-          renderProgressText();
-
-          if (body.status === "ready") {
-            activeJobId = null;
-            setDownloadBusy(false);
-            showReadyDownload(`/api/v1/jobs/${encodeURIComponent(jobId)}/file`, "job");
-            return;
-          }
-
-          if (body.status === "failed" || body.status === "cancelled") {
-            activeJobId = null;
-            lastProgressState = null;
-            els.progressCard.classList.add("hidden");
-            setDownloadBusy(false);
-            if (body.status === "failed") {
-              const codeMsg = body.error_code && t("errorCodes")[body.error_code];
-              setError((lang === "ru" && body.detail) ? body.detail : (codeMsg || t("networkError")));
-            }
-            return;
-          }
-
-          pollTimer = setTimeout(() => pollJob(jobId), 750);
-        } catch (err) {
-          if (activeJobId !== jobId) return;
-          pollRetries += 1;
-          if (pollRetries <= 4) {
-            pollTimer = setTimeout(() => pollJob(jobId), 1000 * pollRetries);
-            return;
-          }
-          activeJobId = null;
-          lastProgressState = null;
-          els.progressCard.classList.add("hidden");
-          setDownloadBusy(false);
-          setError((err && err.message) || t("networkError"));
-        }
-      }
-
-      async function handleDownload() {
-        if (!currentExtract) return;
-        setError("");
-        await cancelActiveJob(true);
-        clearReadyCard();
-
-        const mySeq = ++downloadSeq;
-        downloadController = new AbortController();
-        setDownloadBusy(true);
-
-        try {
-          const body = await fetchJson(
-            "/api/v1/jobs",
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                url: currentExtract.url,
-                format_id: selectedFormatId
-              }),
-              signal: downloadController.signal
-            },
-            30000
-          );
-
-          if (mySeq !== downloadSeq) {
-            if (body.job_id && body.job_id !== "direct") {
-              fetch(`/api/v1/jobs/${encodeURIComponent(body.job_id)}`, { method: "DELETE" }).catch(() => {});
-            }
-            return;
-          }
-
-          if (body.mode === "direct") {
-            const directUrl = `/api/v1/download?url=${encodeURIComponent(currentExtract.url)}&format_id=${encodeURIComponent(selectedFormatId)}`;
-            setDownloadBusy(false);
-            showReadyDownload(directUrl, "direct");
-            return;
-          }
-
-          activeJobId = body.job_id;
-          pollRetries = 0;
-          lastProgressState = { stage: "starting", percent: 0, speed_bps: null, eta_seconds: null };
-          renderProgressText();
-          els.progressCard.classList.remove("hidden");
-          els.progressCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
-          pollTimer = setTimeout(() => pollJob(body.job_id), 650);
-        } catch (err) {
-          if (err && err.name === "AbortError") return;
-          if (mySeq !== downloadSeq) return;
-          setDownloadBusy(false);
-          setError((err && err.message) || t("networkError"));
-        } finally {
-          if (mySeq === downloadSeq) {
-            downloadController = null;
-          }
-        }
-      }
-
-      async function shareApp() {
-        const shareUrl = window.location.origin + "/";
-        if (navigator.share) {
-          try {
-            await navigator.share({
-              title: t("shareTitle"),
-              text: t("shareText"),
-              url: shareUrl
-            });
-            return;
-          } catch (err) {
-            if (err && err.name === "AbortError") return;
-          }
-        }
-        try {
-          await navigator.clipboard.writeText(shareUrl);
-          showToast(t("copiedLink"));
-        } catch {
-          prompt(t("copyPrompt"), shareUrl);
-        }
-      }
-
-      function openInstallModal() {
-        lastFocusedBeforeModal = document.activeElement;
-        els.installModal.classList.remove("hidden");
-        document.body.classList.add("modal-open");
-        els.modalCloseBtn.focus();
-      }
-
-      function closeInstallModal() {
-        els.installModal.classList.add("hidden");
-        document.body.classList.remove("modal-open");
-        if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === "function") {
-          lastFocusedBeforeModal.focus();
-        }
-      }
-
-      // Wire events
-      els.statusBtn.addEventListener("click", checkHealth);
-
-      els.langBtn.addEventListener("click", () => {
-        lang = lang === "ru" ? "en" : "ru";
-        storageSet(LANG_KEY, lang);
-        applyLanguage();
-        checkHealth();
-      });
-
-      els.urlInput.addEventListener("input", updateInputUi);
-      els.urlInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          handleExtract();
-        }
-      });
-
-      els.clearBtn.addEventListener("click", () => {
-        els.urlInput.value = "";
-        updateInputUi();
-        setError("");
-        clearReadyCard();
-        els.urlInput.focus();
-      });
-
-      els.pasteBtn.addEventListener("click", async () => {
-        try {
-          const text = await navigator.clipboard.readText();
-          if (text) {
-            const url = extractFirstUrl(text) || text.trim();
-            els.urlInput.value = url;
-            updateInputUi();
-            showToast(t("pasted"));
-          }
-        } catch {
-          els.urlInput.focus();
-          showToast(t("clipboardDenied"));
-        }
-      });
-
-      els.extractBtn.addEventListener("click", handleExtract);
-      els.downloadBtn.addEventListener("click", handleDownload);
-      els.cancelJobBtn.addEventListener("click", () => cancelActiveJob(false));
-
-      els.saveFileLink.addEventListener("click", (e) => {
-        if (!readyState) {
-          e.preventDefault();
-          return;
-        }
-        if (readyState.mode === "job" && readyState.consumed) {
-          // Single-use server job file already streamed: re-run download instead of navigating to 404 JSON
-          e.preventDefault();
-          handleDownload();
-          return;
-        }
-        showToast(t("savingStarted"));
-        if (readyState.mode === "job") {
-          readyState.consumed = true;
-          renderReadyCardText();
-        }
-      });
-
-      els.clearHistoryBtn.addEventListener("click", () => {
-        storageRemove(HISTORY_KEY);
-        renderHistory();
-      });
-
-      els.shareAppBtn.addEventListener("click", shareApp);
-      els.modalShareBtn.addEventListener("click", () => {
-        closeInstallModal();
-        shareApp();
-      });
-      els.openInstallGuideBtn.addEventListener("click", openInstallModal);
-      els.modalCloseBtn.addEventListener("click", closeInstallModal);
-      els.installModal.addEventListener("click", (e) => {
-        if (e.target === els.installModal) closeInstallModal();
-      });
-      document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape" && !els.installModal.classList.contains("hidden")) {
-          closeInstallModal();
-        }
-      });
-
-      els.installDismissBtn.addEventListener("click", () => {
-        els.installBanner.classList.add("hidden");
-        storageSet(INSTALL_DISMISSED_KEY, "1");
-      });
-
-      els.installActionBtn.addEventListener("click", async () => {
-        if (deferredInstallPrompt) {
-          deferredInstallPrompt.prompt();
-          try { await deferredInstallPrompt.userChoice; } catch {}
-          deferredInstallPrompt = null;
-          els.installBanner.classList.add("hidden");
-          return;
-        }
-        openInstallModal();
-      });
-
-      window.addEventListener("beforeinstallprompt", (e) => {
-        e.preventDefault();
-        deferredInstallPrompt = e;
-        if (!isStandalone && !storageGet(INSTALL_DISMISSED_KEY)) {
-          els.installBanner.classList.remove("hidden");
-        }
-      });
-
-      window.addEventListener("pageshow", (e) => {
-        if (e.persisted && readyState && readyState.mode === "job") {
-          clearReadyCard();
-        }
-      });
-
-      // Init
-      applyLanguage();
-      renderHistory();
-      checkHealth();
-
-      if (!isStandalone && !storageGet(INSTALL_DISMISSED_KEY) && isIOS) {
-        els.installBanner.classList.remove("hidden");
-      }
-
-      if ("serviceWorker" in navigator) {
-        navigator.serviceWorker.register("/sw.js").catch(() => {});
-      }
-
-      // Support ?url=... deep link (e.g. from iOS Shortcuts) and strip param so reload does not re-run
-      const initialParamUrl = new URLSearchParams(window.location.search).get("url");
-      if (initialParamUrl) {
-        const clean = extractFirstUrl(initialParamUrl);
-        try {
-          window.history.replaceState({}, document.title, window.location.pathname);
-        } catch {}
-        if (clean) {
-          els.urlInput.value = clean;
-          updateInputUi();
-          handleExtract();
-        }
-      }
-    })();
-  </script>
+  <script src="/app.js?v=4" defer></script>
 </body>
 </html>

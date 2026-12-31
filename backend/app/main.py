@@ -38,6 +38,8 @@ from app.rate_limit import (
     RateLimitExceededError,
     enforce_download_rate_limit,
     enforce_extract_rate_limit,
+    get_client_ip,
+    get_daily_download_quota,
 )
 from app.schemas import (
     DownloadRequest,
@@ -48,6 +50,7 @@ from app.schemas import (
     JobCancelResponse,
     JobStatusResponse,
     PlatformsResponse,
+    QuotaResponse,
     RootResponse,
 )
 from app.security import (
@@ -100,10 +103,12 @@ _DIRECT_PROXY_SEMAPHORE = asyncio.Semaphore(8)
 
 _WEB_CSP = (
     "default-src 'self'; "
-    "script-src 'self' 'unsafe-inline'; "
-    "style-src 'self' 'unsafe-inline'; "
+    "script-src 'self'; "
+    "style-src 'self'; "
     "img-src 'self' https: http: data:; "
     "connect-src 'self'; "
+    "manifest-src 'self'; "
+    "worker-src 'self'; "
     "object-src 'none'; "
     "base-uri 'self'; "
     "frame-ancestors 'none'"
@@ -478,6 +483,8 @@ def create_app(initial_settings: Settings | None = None) -> FastAPI:
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Request-ID"] = request_id
+        if is_protected_api:
+            response.headers["X-Robots-Tag"] = "noindex, nofollow"
         return response
 
     # Registered after http middleware so CORSMiddleware runs outermost for preflight & errors
@@ -485,7 +492,7 @@ def create_app(initial_settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=list(startup_settings.cors_allowed_origins),
         allow_credentials=False,
-        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "HEAD", "POST", "DELETE", "OPTIONS"],
         allow_headers=["*"],
         expose_headers=[
             "Content-Length",
@@ -564,6 +571,7 @@ def create_app(initial_settings: Settings | None = None) -> FastAPI:
         extra = {
             "Content-Security-Policy": _WEB_CSP,
             "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+            "Cross-Origin-Opener-Policy": "same-origin",
         }
         if vary_accept:
             extra["Vary"] = "Accept"
@@ -604,8 +612,26 @@ def create_app(initial_settings: Settings | None = None) -> FastAPI:
     async def web_service_worker() -> Response:
         return _serve_web_file(
             WEB_DIR / "sw.js",
-            "application/javascript",
+            "application/javascript; charset=utf-8",
             cache_control="no-cache",
+        )
+
+    @fastapi_app.api_route("/styles.css", methods=["GET", "HEAD"], response_model=None)
+    async def web_styles() -> Response:
+        return _serve_web_file(
+            WEB_DIR / "styles.css",
+            "text/css; charset=utf-8",
+            cache_control="no-cache",
+            extra_headers={"Cross-Origin-Resource-Policy": "same-origin"},
+        )
+
+    @fastapi_app.api_route("/app.js", methods=["GET", "HEAD"], response_model=None)
+    async def web_script() -> Response:
+        return _serve_web_file(
+            WEB_DIR / "app.js",
+            "application/javascript; charset=utf-8",
+            cache_control="no-cache",
+            extra_headers={"Cross-Origin-Resource-Policy": "same-origin"},
         )
 
     @fastapi_app.api_route("/apple-touch-icon.png", methods=["GET", "HEAD"], response_model=None)
@@ -642,6 +668,19 @@ def create_app(initial_settings: Settings | None = None) -> FastAPI:
             total_supported_note="1000+ сайтов через yt-dlp",
         )
 
+    @fastapi_app.get("/api/v1/quota", response_model=QuotaResponse)
+    async def quota(request: Request) -> QuotaResponse:
+        settings = get_settings()
+        limit_day, remaining_day, reset_sec = get_daily_download_quota(request)
+        return QuotaResponse(
+            rate_limit_enabled=settings.rate_limit_enabled,
+            downloads_limit_per_day=limit_day,
+            downloads_remaining_today=remaining_day,
+            downloads_reset_seconds=reset_sec,
+            downloads_limit_per_min=settings.rate_limit_download_per_min,
+            extracts_limit_per_min=settings.rate_limit_extract_per_min,
+        )
+
     @fastapi_app.post(
         "/api/v1/extract",
         response_model=ExtractResponse,
@@ -674,7 +713,9 @@ def create_app(initial_settings: Settings | None = None) -> FastAPI:
         response_model=JobStatusResponse,
         dependencies=[Depends(enforce_download_rate_limit)],
     )
-    async def create_download_job(payload: DownloadRequest) -> JobStatusResponse:
+    async def create_download_job(
+        payload: DownloadRequest, request: Request
+    ) -> JobStatusResponse:
         if payload.format_id not in ALLOWED_FORMAT_IDS:
             raise MediaError(
                 "DOWNLOAD_FAILED",
@@ -701,12 +742,25 @@ def create_app(initial_settings: Settings | None = None) -> FastAPI:
                 percent=100.0,
             )
 
-        record = job_manager.create_job(safe_url, payload.format_id, settings)
+        record = job_manager.create_job(
+            safe_url,
+            payload.format_id,
+            settings,
+            owner_ip=get_client_ip(request),
+        )
         return record.to_response()
 
     @fastapi_app.get("/api/v1/jobs/{job_id}", response_model=JobStatusResponse)
-    async def get_download_job(job_id: str) -> JobStatusResponse | JSONResponse:
-        status = job_manager.get_status(job_id)
+    async def get_download_job(
+        job_id: str,
+        request: Request,
+        token: str | None = Query(default=None, max_length=128),
+    ) -> JobStatusResponse | JSONResponse:
+        status = job_manager.get_status(
+            job_id,
+            client_ip=get_client_ip(request),
+            token=token,
+        )
         if status is None:
             return JSONResponse(
                 status_code=404,
@@ -718,8 +772,16 @@ def create_app(initial_settings: Settings | None = None) -> FastAPI:
         return status
 
     @fastapi_app.head("/api/v1/jobs/{job_id}/file", response_model=None)
-    async def head_download_job_file(job_id: str) -> Response:
-        state, media = job_manager.peek_file_for_head(job_id)
+    async def head_download_job_file(
+        job_id: str,
+        request: Request,
+        token: str | None = Query(default=None, max_length=128),
+    ) -> Response:
+        state, media = job_manager.peek_file_for_head(
+            job_id,
+            client_ip=get_client_ip(request),
+            token=token,
+        )
         if state == "not_ready":
             return Response(status_code=409)
         if state == "not_found" or media is None:
@@ -740,8 +802,16 @@ def create_app(initial_settings: Settings | None = None) -> FastAPI:
         )
 
     @fastapi_app.get("/api/v1/jobs/{job_id}/file", response_model=None)
-    async def download_job_file(job_id: str) -> StreamingResponse | JSONResponse:
-        state, media = job_manager.acquire_file_for_streaming(job_id)
+    async def download_job_file(
+        job_id: str,
+        request: Request,
+        token: str | None = Query(default=None, max_length=128),
+    ) -> StreamingResponse | JSONResponse:
+        state, media = job_manager.acquire_file_for_streaming(
+            job_id,
+            client_ip=get_client_ip(request),
+            token=token,
+        )
         if state == "in_progress":
             return JSONResponse(
                 status_code=409,
@@ -778,8 +848,16 @@ def create_app(initial_settings: Settings | None = None) -> FastAPI:
         )
 
     @fastapi_app.delete("/api/v1/jobs/{job_id}", response_model=JobCancelResponse)
-    async def cancel_download_job(job_id: str) -> JobCancelResponse | JSONResponse:
-        cancelled = job_manager.cancel_job(job_id)
+    async def cancel_download_job(
+        job_id: str,
+        request: Request,
+        token: str | None = Query(default=None, max_length=128),
+    ) -> JobCancelResponse | JSONResponse:
+        cancelled = job_manager.cancel_job(
+            job_id,
+            client_ip=get_client_ip(request),
+            token=token,
+        )
         if not cancelled:
             return JSONResponse(
                 status_code=404,

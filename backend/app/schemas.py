@@ -105,7 +105,17 @@ class JobStatusResponse(BaseModel):
     eta_seconds: int | None = None
     detail: str | None = None
     error_code: ErrorCode | None = None
+    download_token: str | None = None
 
 
 class JobCancelResponse(BaseModel):
     status: Literal["cancelled"] = "cancelled"
+
+
+class QuotaResponse(BaseModel):
+    rate_limit_enabled: bool
+    downloads_limit_per_day: int
+    downloads_remaining_today: int
+    downloads_reset_seconds: int = 0
+    downloads_limit_per_min: int
+    extracts_limit_per_min: int
