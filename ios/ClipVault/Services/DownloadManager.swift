@@ -41,6 +41,7 @@ final class DownloadManager: ObservableObject {
     private let libraryStore: LibraryStore
     private var activeTask: Task<Void, Never>?
     private var activeOperationID = UUID()
+    private var healthCheckID = UUID()
     private var activeServerJobId: String?
     private var activeJobBaseURL: String?
 
@@ -115,25 +116,23 @@ final class DownloadManager: ObservableObject {
             return
         }
 
-        let trimmed = rawParam.trimmingCharacters(in: .whitespacesAndNewlines)
+        if isBusy {
+            return
+        }
+
+        let trimmed = String(rawParam.prefix(4096)).trimmingCharacters(in: .whitespacesAndNewlines)
         selectedTab = 0
 
         guard let cleanURL = APIClient.extractFirstURL(from: trimmed) else {
             urlInput = trimmed
             detectedPlatform = APIClient.detectPlatform(from: trimmed)
-            if !isBusy {
-                lastError = .invalidVideoURL
-                lastFailedAction = nil
-            }
+            lastError = .invalidVideoURL
+            lastFailedAction = nil
             return
         }
 
         urlInput = cleanURL
         detectedPlatform = APIClient.detectPlatform(from: cleanURL)
-
-        if isBusy {
-            return
-        }
 
         lastError = nil
         lastFailedAction = nil
@@ -149,13 +148,15 @@ final class DownloadManager: ObservableObject {
     // MARK: - Server Health
 
     func checkServerHealth(baseURL: String) async {
+        let checkID = UUID()
+        healthCheckID = checkID
         serverHealth = .checking
 
         let wakeupTimer = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 4_000_000_000)
-            guard !Task.isCancelled else { return }
-            if case .checking = self?.serverHealth {
-                self?.serverHealth = .wakingUp
+            guard !Task.isCancelled, let self, self.healthCheckID == checkID else { return }
+            if case .checking = self.serverHealth {
+                self.serverHealth = .wakingUp
             }
         }
 
@@ -163,8 +164,10 @@ final class DownloadManager: ObservableObject {
 
         do {
             let health = try await apiClient.checkHealth(baseURL: baseURL, apiKey: currentAPIKey)
+            guard healthCheckID == checkID else { return }
             serverHealth = .online(health)
         } catch {
+            guard healthCheckID == checkID else { return }
             serverHealth = .offline(Self.asClipVaultError(error))
         }
     }
@@ -338,6 +341,14 @@ final class DownloadManager: ObservableObject {
         }
 
         guard !Task.isCancelled, activeOperationID == opID else {
+            if let createdJob, createdJob.mode != "direct", !createdJob.jobId.isEmpty {
+                let client = apiClient
+                let key = currentAPIKey
+                let jobId = createdJob.jobId
+                Task.detached {
+                    await client.cancelDownloadJob(jobId: jobId, baseURL: baseURL, apiKey: key)
+                }
+            }
             throw ClipVaultError.cancelled
         }
 
@@ -384,7 +395,7 @@ final class DownloadManager: ObservableObject {
             apiKey: currentAPIKey
         ) { [weak self] progress in
             Task { @MainActor in
-                guard let self, self.activeOperationID == opID else { return }
+                guard let self, self.activeOperationID == opID, self.isDownloading else { return }
                 self.isServerWakingUpHint = false
                 self.downloadPhase = .transferring(progress: progress)
                 self.downloadProgress = progress
@@ -400,10 +411,15 @@ final class DownloadManager: ObservableObject {
     ) async throws -> DownloadResult {
         activeServerJobId = initialJob.jobId
         var currentJob = initialJob
+        let pollDeadline = Date().addingTimeInterval(15 * 60)
 
         while true {
             try Task.checkCancellation()
             guard activeOperationID == opID else {
+                throw ClipVaultError.cancelled
+            }
+
+            if currentJob.status == "cancelled" || currentJob.stage == "cancelled" {
                 throw ClipVaultError.cancelled
             }
 
@@ -419,6 +435,10 @@ final class DownloadManager: ObservableObject {
 
             if currentJob.status == "ready" || currentJob.stage == "ready" {
                 break
+            }
+
+            if Date() > pollDeadline {
+                throw ClipVaultError.timeout
             }
 
             isServerWakingUpHint = false
@@ -461,7 +481,7 @@ final class DownloadManager: ObservableObject {
             apiKey: currentAPIKey
         ) { [weak self] progress in
             Task { @MainActor in
-                guard let self, self.activeOperationID == opID else { return }
+                guard let self, self.activeOperationID == opID, self.isDownloading else { return }
                 self.isServerWakingUpHint = false
                 self.downloadPhase = .transferring(progress: progress)
                 if let progress {
@@ -588,7 +608,7 @@ private final class BackgroundTaskLease {
     func begin(name: String) {
         end()
         taskID = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
-            Task { @MainActor in
+            MainActor.assumeIsolated {
                 self?.end()
             }
         }

@@ -12,10 +12,10 @@ enum KeychainHelper {
             let trimmed = legacyValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
                 delete(account: apiKeyAccount)
-            } else {
-                _ = upsert(trimmed, account: apiKeyAccount)
+                UserDefaults.standard.removeObject(forKey: legacyUserDefaultsKey)
+            } else if upsert(trimmed, account: apiKeyAccount) {
+                UserDefaults.standard.removeObject(forKey: legacyUserDefaultsKey)
             }
-            UserDefaults.standard.removeObject(forKey: legacyUserDefaultsKey)
             return trimmed
         }
 

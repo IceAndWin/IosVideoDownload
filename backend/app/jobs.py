@@ -73,15 +73,27 @@ class JobManager:
         with self._lock:
             return len(self._jobs)
 
+    def active_temp_dirs(self) -> set[Path]:
+        """Return temp directories currently owned by live or streaming jobs."""
+        dirs: set[Path] = set()
+        with self._lock:
+            for record in self._jobs.values():
+                if record.media is not None:
+                    dirs.add(record.media.temp_dir)
+        return dirs
+
     def _select_eviction_candidate_locked(self) -> JobRecord | None:
-        non_streaming = [r for r in self._jobs.values() if not r.streaming]
-        pool = non_streaming if non_streaming else list(self._jobs.values())
-        if not pool:
+        terminal_non_streaming = [
+            r
+            for r in self._jobs.values()
+            if not r.streaming and r.status in _TERMINAL_JOB_STATUSES
+        ]
+        if not terminal_non_streaming:
             return None
         return min(
-            pool,
+            terminal_non_streaming,
             key=lambda r: (
-                0 if r.status in _TERMINAL_JOB_STATUSES else 1,
+                0 if r.status in {"failed", "cancelled"} else 1,
                 r.updated_at,
                 r.created_at,
             ),
@@ -110,7 +122,11 @@ class JobManager:
             while len(self._jobs) >= self._max_stored_jobs:
                 victim = self._select_eviction_candidate_locked()
                 if victim is None:
-                    break
+                    raise MediaError(
+                        "SERVER_BUSY",
+                        "Сервер сейчас занят активными загрузками. Попробуйте через несколько секунд.",
+                        status_code=503,
+                    )
                 self._jobs.pop(victim.job_id, None)
                 victim.cancel_event.set()
                 victim.status = "cancelled"
@@ -211,6 +227,17 @@ class JobManager:
             if record is None:
                 return None
             return record.to_response()
+
+    def peek_file_for_head(self, job_id: str) -> tuple[str, DownloadedMedia | None]:
+        with self._lock:
+            record = self._jobs.get(job_id)
+            if record is None:
+                return "not_found", None
+            if record.status != "ready" or record.media is None:
+                return "not_ready", None
+            if not record.media.file_path.exists():
+                return "not_found", None
+            return "ok", record.media
 
     def acquire_file_for_streaming(self, job_id: str) -> tuple[str, DownloadedMedia | None]:
         with self._lock:

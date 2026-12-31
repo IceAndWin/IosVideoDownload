@@ -492,8 +492,8 @@ enum ClipVaultError: LocalizedError, Equatable, Sendable {
             )
         case .timeout:
             return L10n.t(
-                ru: "Сервер долго не отвечает (возможно, просыпается на Render). Попробуйте ещё раз.",
-                en: "Server timed out (it may be waking up on Render). Please try again.",
+                ru: "Сервер долго не отвечает. Проверьте соединение и попробуйте ещё раз.",
+                en: "Server timed out. Check your connection and try again.",
                 language: language
             )
         case .cancelled:

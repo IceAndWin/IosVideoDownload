@@ -56,6 +56,10 @@ final class APIClient: Sendable {
         return result
     }
 
+    private static func matchesDomain(_ host: String, _ domain: String) -> Bool {
+        host == domain || host.hasSuffix("." + domain)
+    }
+
     static func detectPlatform(from urlString: String) -> MediaPlatform? {
         guard let extracted = extractFirstURL(from: urlString),
               let url = URL(string: extracted),
@@ -63,18 +67,24 @@ final class APIClient: Sendable {
             return nil
         }
 
-        if host.contains("tiktok.com") { return .tiktok }
-        if host.contains("youtube.com") || host.contains("youtu.be") { return .youtube }
-        if host.contains("instagram.com") || host.contains("instagr.am") { return .instagram }
-        if host == "x.com" || host.hasSuffix(".x.com") || host.contains("twitter.com") || host == "t.co" {
+        if matchesDomain(host, "tiktok.com") { return .tiktok }
+        if matchesDomain(host, "youtube.com") || matchesDomain(host, "youtu.be") { return .youtube }
+        if matchesDomain(host, "instagram.com") || matchesDomain(host, "instagr.am") { return .instagram }
+        if matchesDomain(host, "x.com") || matchesDomain(host, "twitter.com") || host == "t.co" {
             return .twitter
         }
-        if host.contains("reddit.com") || host == "redd.it" || host.hasSuffix(".redd.it") { return .reddit }
-        if host.contains("vk.com") || host.contains("vk.ru") || host.contains("vkvideo.ru") { return .vk }
-        if host.contains("vimeo.com") { return .vimeo }
-        if host.contains("pinterest.") || host == "pin.it" { return .pinterest }
-        if host.contains("twitch.tv") { return .twitch }
-        if host.contains("facebook.com") || host.contains("fb.watch") || host == "fb.com" { return .facebook }
+        if matchesDomain(host, "reddit.com") || matchesDomain(host, "redd.it") { return .reddit }
+        if matchesDomain(host, "vk.com") || matchesDomain(host, "vk.ru") || matchesDomain(host, "vkvideo.ru") {
+            return .vk
+        }
+        if matchesDomain(host, "vimeo.com") { return .vimeo }
+        if matchesDomain(host, "pinterest.com") || host.hasPrefix("pinterest.") || host.contains(".pinterest.") || matchesDomain(host, "pin.it") {
+            return .pinterest
+        }
+        if matchesDomain(host, "twitch.tv") { return .twitch }
+        if matchesDomain(host, "facebook.com") || matchesDomain(host, "fb.watch") || matchesDomain(host, "fb.com") {
+            return .facebook
+        }
         return .other
     }
 
@@ -370,16 +380,24 @@ final class APIClient: Sendable {
         isDownload: Bool = false
     ) -> ClipVaultError {
         let decoded = data.flatMap { try? JSONDecoder().decode(APIErrorResponse.self, from: $0) }
-        let codeUpper = decoded?.errorCode?.uppercased()
+        let codeUpper = decoded?.errorCode?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
 
-        if statusCode == 401 || codeUpper == "UNAUTHORIZED" {
+        if codeUpper == "UNAUTHORIZED" || statusCode == 401 {
             return .unauthorized(detail: decoded?.detail)
         }
-        if statusCode == 429 || codeUpper == "RATE_LIMITED" {
+        if codeUpper == "RATE_LIMITED" {
             return .rateLimited(detail: decoded?.detail)
         }
         if codeUpper == "GEO_BLOCKED" {
             return .geoBlocked
+        }
+        if let decoded, let codeUpper, !codeUpper.isEmpty {
+            return .serverError(detail: decoded.detail, code: codeUpper)
+        }
+        if statusCode == 429 {
+            return .rateLimited(detail: decoded?.detail)
         }
         if let decoded {
             return .serverError(detail: decoded.detail, code: decoded.errorCode)
@@ -526,6 +544,14 @@ private final class DownloadTaskDelegate: NSObject, URLSessionDownloadDelegate, 
         downloadTask: URLSessionDownloadTask,
         didFinishDownloadingTo location: URL
     ) {
+        lock.lock()
+        let alreadyFinishedOrCancelled = isCompleted || isCancelled
+        lock.unlock()
+        if alreadyFinishedOrCancelled {
+            try? FileManager.default.removeItem(at: location)
+            return
+        }
+
         if let http = downloadTask.response as? HTTPURLResponse,
            !(200...299).contains(http.statusCode) {
             let error = parseErrorFromDownloadedTempFile(location: location, statusCode: http.statusCode)
@@ -552,6 +578,11 @@ private final class DownloadTaskDelegate: NSObject, URLSessionDownloadDelegate, 
 
             let attrs = try FileManager.default.attributesOfItem(atPath: destinationURL.path)
             let fileSize = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+            guard fileSize > 0 else {
+                try? FileManager.default.removeItem(at: destinationURL)
+                finish(with: .failure(ClipVaultError.invalidResponse))
+                return
+            }
 
             onProgress(1.0)
             let result = DownloadResult(
@@ -568,7 +599,11 @@ private final class DownloadTaskDelegate: NSObject, URLSessionDownloadDelegate, 
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        guard let error else { return }
+        guard let error else {
+            // No-op if didFinishDownloadingTo already completed the continuation; prevents hang otherwise.
+            finish(with: .failure(ClipVaultError.invalidResponse))
+            return
+        }
         if let urlError = error as? URLError {
             switch urlError.code {
             case .cancelled:

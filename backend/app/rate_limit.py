@@ -38,23 +38,34 @@ def _parse_ip(raw: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
 
 
 def _is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    return not (
-        ip.is_private
-        or ip.is_loopback
-        or ip.is_link_local
-        or ip.is_multicast
-        or ip.is_reserved
-        or ip.is_unspecified
+    return (
+        ip.is_global
+        and not (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        )
     )
 
 
 def get_client_ip(request: Request) -> str:
-    """Extract client IP safely using CF-Connecting-IP or rightmost X-Forwarded-For."""
-    cf_ip_raw = request.headers.get("cf-connecting-ip")
-    if cf_ip_raw:
-        cf_ip = _parse_ip(cf_ip_raw)
-        if cf_ip is not None:
-            return str(cf_ip)
+    """Extract client IP safely using trusted proxy headers without spoofing bypasses."""
+    settings = get_settings()
+    if settings.trust_cloudflare_headers:
+        cf_ip_raw = request.headers.get("cf-connecting-ip")
+        if cf_ip_raw:
+            cf_ip = _parse_ip(cf_ip_raw)
+            if cf_ip is not None:
+                return str(cf_ip)
+
+    real_ip_raw = request.headers.get("x-real-ip")
+    if real_ip_raw:
+        real_ip = _parse_ip(real_ip_raw)
+        if real_ip is not None and _is_public_ip(real_ip):
+            return str(real_ip)
 
     forwarded_for = request.headers.get("x-forwarded-for")
     if forwarded_for:

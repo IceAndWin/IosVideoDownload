@@ -370,8 +370,8 @@ struct PrivacyPolicyView: View {
                     icon: "link.badge.plus",
                     title: L10n.t(ru: "Обработка ссылок", en: "Link Processing", language: appLanguage),
                     description: L10n.t(
-                        ru: "Когда вы вставляете ссылку и нажимаете «Найти видео» или «Скачать», на наш сервер обработки (Render API) отправляется только сама ссылка на медиафайл для извлечения потоков и передачи видеопотока. История ваших запросов на сервере не сохраняется в личных профилях.",
-                        en: "When you paste a link and tap Find Video or Download, only the media URL itself is sent to our processing server (Render API) to extract streams and deliver the media. Request history is not stored in personal profiles on the server.",
+                        ru: "Когда вы вставляете ссылку и нажимаете «Найти видео» или «Скачать», на наш сервер обработки отправляется только сама ссылка на медиафайл для извлечения потоков и передачи видеопотока. История ваших запросов на сервере не сохраняется в личных профилях.",
+                        en: "When you paste a link and tap Find Video or Download, only the media URL itself is sent to our processing server to extract streams and deliver the media. Request history is not stored in personal profiles on the server.",
                         language: appLanguage
                     )
                 )

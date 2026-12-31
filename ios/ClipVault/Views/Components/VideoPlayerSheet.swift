@@ -155,6 +155,7 @@ private final class PlaybackSessionState: ObservableObject {
     @Published private(set) var player: AVPlayer?
     weak var playerViewController: AVPlayerViewController?
     private var retainedControllerForPiP: AVPlayerViewController?
+    private var retainedDelegateForPiP: AVPlayerViewControllerDelegate?
     private(set) var isPiPActive: Bool = false
     private(set) var isSheetVisible: Bool = false
 
@@ -179,8 +180,9 @@ private final class PlaybackSessionState: ObservableObject {
     func handleSheetDisappear() {
         isSheetVisible = false
         if isPiPActive {
-            // Preserve active player, controller, and audio session while PiP continues
+            // Preserve active player, controller, delegate, and audio session while PiP continues
             retainedControllerForPiP = playerViewController
+            retainedDelegateForPiP = playerViewController?.delegate
             Self.activePiPSession = self
         } else {
             cleanup()
@@ -191,12 +193,14 @@ private final class PlaybackSessionState: ObservableObject {
         isPiPActive = true
         playerViewController = controller
         retainedControllerForPiP = controller
+        retainedDelegateForPiP = controller.delegate
         Self.activePiPSession = self
     }
 
     func handlePiPDidStop() {
         isPiPActive = false
         retainedControllerForPiP = nil
+        retainedDelegateForPiP = nil
         if Self.activePiPSession === self {
             Self.activePiPSession = nil
         }
@@ -212,6 +216,7 @@ private final class PlaybackSessionState: ObservableObject {
         playerViewController?.player = nil
         playerViewController = nil
         retainedControllerForPiP = nil
+        retainedDelegateForPiP = nil
         isPiPActive = false
         if Self.activePiPSession === self {
             Self.activePiPSession = nil
@@ -288,14 +293,14 @@ private struct AVPlayerViewControllerWrapper: UIViewControllerRepresentable {
         }
 
         func playerViewControllerWillStartPictureInPicture(_ playerViewController: AVPlayerViewController) {
-            Task { @MainActor [weak self] in
-                self?.sessionState.handlePiPWillStart(controller: playerViewController)
+            MainActor.assumeIsolated {
+                sessionState.handlePiPWillStart(controller: playerViewController)
             }
         }
 
         func playerViewControllerDidStopPictureInPicture(_ playerViewController: AVPlayerViewController) {
-            Task { @MainActor [weak self] in
-                self?.sessionState.handlePiPDidStop()
+            MainActor.assumeIsolated {
+                sessionState.handlePiPDidStop()
             }
         }
 
@@ -303,8 +308,8 @@ private struct AVPlayerViewControllerWrapper: UIViewControllerRepresentable {
             _ playerViewController: AVPlayerViewController,
             restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
         ) {
-            Task { @MainActor [weak self] in
-                completionHandler(self?.sessionState.isSheetVisible ?? false)
+            MainActor.assumeIsolated {
+                completionHandler(sessionState.isSheetVisible)
             }
         }
     }

@@ -63,15 +63,28 @@ final class LibraryStore: ObservableObject {
     }
 
     nonisolated static func ensureDownloadsDirectoryExists() throws -> URL {
-        let dir = downloadsDirectoryURL()
+        var dir = downloadsDirectoryURL()
         if !FileManager.default.fileExists(atPath: dir.path) {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }
+        var resourceValues = URLResourceValues()
+        resourceValues.isExcludedFromBackup = true
+        try? dir.setResourceValues(resourceValues)
         return dir
     }
 
     func fileURL(for item: DownloadedItem) -> URL {
-        Self.downloadsDirectoryURL().appendingPathComponent(item.fileName)
+        let baseDir = Self.downloadsDirectoryURL().standardizedFileURL
+        let safeFileName = (item.fileName as NSString).lastPathComponent
+        let sanitized = (safeFileName.isEmpty || safeFileName == "." || safeFileName == "..")
+            ? item.id.uuidString
+            : safeFileName
+        let candidate = baseDir.appendingPathComponent(sanitized).standardizedFileURL
+        let basePrefix = baseDir.path.hasSuffix("/") ? baseDir.path : baseDir.path + "/"
+        guard candidate.path.hasPrefix(basePrefix) else {
+            return baseDir.appendingPathComponent(item.id.uuidString)
+        }
+        return candidate
     }
 
     func fileExists(for item: DownloadedItem) -> Bool {
@@ -284,6 +297,10 @@ final class LibraryStore: ObservableObject {
                 saveMetadata()
             }
         } catch {
+            // Preserve unreadable metadata file for recovery/debugging instead of silently overwriting it
+            let backupURL = Self.documentsDirectoryURL().appendingPathComponent("clipvault_metadata.corrupt.json")
+            try? fileManager.removeItem(at: backupURL)
+            try? fileManager.copyItem(at: url, to: backupURL)
             self.downloadedItems = []
             self.recentItems = []
             recalculateStorage()

@@ -20,7 +20,9 @@ final class ShareViewController: UIViewController {
     private var pendingSourceURLString: String?
     private var pendingDeepLinkURL: URL?
     private var extractionCompleted = false
+    private var didAttemptHandoff = false
     private var didFinishRequest = false
+    private var handoffTimeoutWorkItem: DispatchWorkItem?
 
     private var isRussianLocale: Bool {
         Locale.preferredLanguages.first?.lowercased().hasPrefix("ru") == true
@@ -244,7 +246,8 @@ final class ShareViewController: UIViewController {
     }
 
     private func attemptHandoffIfReady() {
-        guard hasAppeared, extractionCompleted else { return }
+        guard hasAppeared, extractionCompleted, !didAttemptHandoff else { return }
+        didAttemptHandoff = true
 
         guard let deepLink = pendingDeepLinkURL else {
             showNoURLFallback()
@@ -270,10 +273,19 @@ final class ShareViewController: UIViewController {
                     (@convention(block) (Bool) -> Void)?
                 ) -> Void
 
+                let watchdog = DispatchWorkItem { [weak self] in
+                    self?.showOpenFailedFallback()
+                }
+                handoffTimeoutWorkItem?.cancel()
+                handoffTimeoutWorkItem = watchdog
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: watchdog)
+
                 let openFunc = unsafeBitCast(imp, to: OpenURLFunc.self)
                 openFunc(current, selector, url as NSURL, [:] as NSDictionary) { [weak self] success in
                     DispatchQueue.main.async {
                         guard let self else { return }
+                        self.handoffTimeoutWorkItem?.cancel()
+                        self.handoffTimeoutWorkItem = nil
                         if success {
                             self.completeExtensionRequest()
                         } else {
@@ -292,6 +304,8 @@ final class ShareViewController: UIViewController {
     private func completeExtensionRequest() {
         guard !didFinishRequest else { return }
         didFinishRequest = true
+        handoffTimeoutWorkItem?.cancel()
+        handoffTimeoutWorkItem = nil
         extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
     }
 
@@ -319,6 +333,8 @@ final class ShareViewController: UIViewController {
 
     private func showOpenFailedFallback() {
         guard !didFinishRequest else { return }
+        handoffTimeoutWorkItem?.cancel()
+        handoffTimeoutWorkItem = nil
         activityIndicator.stopAnimating()
         activityIndicator.isHidden = true
 
@@ -421,15 +437,26 @@ final class ShareViewController: UIViewController {
         return nil
     }
 
+    nonisolated private static let maxSharedPayloadBytes = 65_536
+    nonisolated private static let maxTextScanChars = 32_768
+
+    nonisolated private static func readBoundedPrefix(from fileURL: URL, maxBytes: Int = maxSharedPayloadBytes) -> Data? {
+        guard let handle = try? FileHandle(forReadingFrom: fileURL) else {
+            return nil
+        }
+        defer { try? handle.close() }
+        return try? handle.read(upToCount: maxBytes)
+    }
+
     nonisolated private static func extractURLString(from item: NSSecureCoding?) -> String? {
         if let url = item as? URL {
-            if url.isFileURL, let data = try? Data(contentsOf: url) {
+            if url.isFileURL, let data = readBoundedPrefix(from: url) {
                 return extractURLString(fromData: data)
             }
             return validateHTTPURL(url.absoluteString)
         }
         if let nsURL = item as? NSURL, let url = nsURL as URL? {
-            if url.isFileURL, let data = try? Data(contentsOf: url) {
+            if url.isFileURL, let data = readBoundedPrefix(from: url) {
                 return extractURLString(fromData: data)
             }
             if let abs = nsURL.absoluteString {
@@ -443,7 +470,8 @@ final class ShareViewController: UIViewController {
             return extractFirstHTTPURL(from: attr.string)
         }
         if let data = item as? Data {
-            return extractURLString(fromData: data)
+            let bounded = data.count > maxSharedPayloadBytes ? data.prefix(maxSharedPayloadBytes) : data
+            return extractURLString(fromData: Data(bounded))
         }
         return nil
     }
@@ -500,7 +528,7 @@ final class ShareViewController: UIViewController {
     }
 
     nonisolated private static func extractFirstHTTPURL(from rawText: String) -> String? {
-        let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = String(rawText.prefix(maxTextScanChars)).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
         if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {

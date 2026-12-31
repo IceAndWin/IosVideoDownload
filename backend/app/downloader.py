@@ -29,7 +29,7 @@ import yt_dlp
 
 from app.config import Settings, get_settings, is_ffmpeg_available, is_ffprobe_available
 from app.schemas import ExtractResponse, PlatformId, VideoFormat
-from app.security import UrlValidationError, validate_safe_url
+from app.security import UrlValidationError, validate_safe_url, validate_strict_url
 
 ALLOWED_FORMAT_IDS = frozenset({"best_1080", "best_720", "best_480", "best", "audio_mp3"})
 
@@ -134,6 +134,8 @@ def _select_client_profiles(
 _download_semaphore: asyncio.Semaphore | None = None
 _semaphore_limit: int | None = None
 _extract_semaphore = asyncio.Semaphore(2)
+_ACTIVE_TEMP_DIRS: set[Path] = set()
+_ACTIVE_TEMP_DIRS_LOCK = threading.Lock()
 
 _EXTRACT_CACHE_MAX_SIZE = 50
 _EXTRACT_CACHE_TTL_SECONDS = 300.0
@@ -279,9 +281,11 @@ def detect_platform(url: str, extractor_key: str | None = None) -> tuple[Platfor
 
 
 @contextmanager
-def _cookies_file_context(cookies_b64: str | None) -> Iterator[str | None]:
+def _cookies_file_context(
+    cookies_b64: str | None, base_dir: Path | None = None
+) -> Iterator[str | None]:
     """Decode YTDLP_COOKIES_B64 into a restricted temporary file if configured."""
-    if not cookies_b64:
+    if not cookies_b64 or not cookies_b64.strip():
         yield None
         return
 
@@ -291,7 +295,21 @@ def _cookies_file_context(cookies_b64: str | None) -> Iterator[str | None]:
         yield None
         return
 
-    fd, tmp_path = tempfile.mkstemp(prefix="clipvault_cookies_", suffix=".txt")
+    if not decoded or not decoded.strip():
+        yield None
+        return
+
+    tmp_dir_arg: str | None = None
+    if base_dir is not None:
+        try:
+            base_dir.mkdir(parents=True, exist_ok=True)
+            tmp_dir_arg = str(base_dir)
+        except OSError:
+            tmp_dir_arg = None
+
+    fd, tmp_path = tempfile.mkstemp(
+        prefix="clipvault_cookies_", suffix=".txt", dir=tmp_dir_arg
+    )
     try:
         os.chmod(tmp_path, 0o600)
         with os.fdopen(fd, "wb") as handle:
@@ -407,7 +425,14 @@ def _normalize_info_dict(info: dict[str, Any]) -> dict[str, Any]:
 
 
 def _check_duration(info: dict[str, Any], settings: Settings) -> int | None:
-    """Ensure extracted media does not exceed MAX_DURATION_SECONDS."""
+    """Reject live/upcoming streams and ensure media does not exceed MAX_DURATION_SECONDS."""
+    if info.get("is_live") or info.get("live_status") in {"is_live", "is_upcoming"}:
+        raise MediaError(
+            "UNSUPPORTED_URL",
+            "Прямые трансляции и предстоящие эфиры не поддерживаются.",
+            status_code=400,
+        )
+
     raw_duration = info.get("duration")
     if raw_duration is None:
         return None
@@ -424,6 +449,19 @@ def _check_duration(info: dict[str, Any], settings: Settings) -> int | None:
             status_code=400,
         )
     return max(0, duration_sec)
+
+
+def _sanitize_thumbnail_url(raw_thumb: Any) -> str | None:
+    """Allow only valid absolute http/https thumbnail URLs."""
+    if not isinstance(raw_thumb, str):
+        return None
+    trimmed = raw_thumb.strip()
+    if not trimmed:
+        return None
+    parts = urlsplit(trimmed)
+    if parts.scheme.lower() not in {"http", "https"} or not parts.hostname:
+        return None
+    return trimmed
 
 
 def _effective_resolution(fmt: dict[str, Any]) -> int:
@@ -590,11 +628,11 @@ def _update_best_ytdlp_error(
 
 def _run_ytdlp_extract(url: str, settings: Settings) -> dict[str, Any]:
     """Synchronously extract video info with YouTube client profile fallbacks."""
-    platform_id, _ = detect_platform(url)
+    platform_id, platform_name = detect_platform(url)
 
     best_error: tuple[MediaError, Exception] | None = None
     impersonate_target = _get_chrome_impersonate_target()
-    with _cookies_file_context(settings.ytdlp_cookies_b64) as cookie_file:
+    with _cookies_file_context(settings.ytdlp_cookies_b64, settings.tmp_base_dir) as cookie_file:
         profiles = _select_client_profiles(
             platform_id, bool(cookie_file), fast_extract=True
         )
@@ -610,6 +648,7 @@ def _run_ytdlp_extract(url: str, settings: Settings) -> dict[str, Any]:
                 "no_warnings": False,
                 "logger": ytdlp_logger,
                 "noplaylist": True,
+                "playlist_items": "1",
                 "skip_download": True,
                 "socket_timeout": 20,
                 "source_address": "0.0.0.0",
@@ -637,6 +676,19 @@ def _run_ytdlp_extract(url: str, settings: Settings) -> dict[str, Any]:
                     )
                 normalized = _normalize_info_dict(info)
                 if is_fast_js_skip:
+                    availability = str(normalized.get("availability") or "").lower()
+                    if availability in {"private", "needs_auth", "subscriber_only", "premium_only"}:
+                        raise MediaError(
+                            "PRIVATE_VIDEO",
+                            "Это приватное видео или оно требует доступа к аккаунту.",
+                            status_code=403,
+                        )
+                    _check_duration(normalized, settings)
+                    has_usable_meta = bool(str(normalized.get("title") or "").strip()) and (
+                        normalized.get("duration") is not None or bool(normalized.get("formats"))
+                    )
+                    if not has_usable_meta:
+                        continue
                     normalized["_fast_metadata_only"] = True
                 return normalized
             except MediaError:
@@ -645,7 +697,7 @@ def _run_ytdlp_extract(url: str, settings: Settings) -> dict[str, Any]:
                 if ytdlp_logger.saw_rate_limit:
                     raise MediaError(
                         "BOT_CHECK",
-                        "YouTube временно ограничил запросы с IP сервера (429). Попробуйте через минуту или используйте другую ссылку.",
+                        f"{platform_name} временно ограничил запросы с IP сервера (429). Попробуйте через минуту.",
                         status_code=429,
                     ) from exc
                 best_error = _update_best_ytdlp_error(exc, is_download=False, current_best=best_error)
@@ -679,21 +731,24 @@ async def extract_info(url: str, settings: Settings | None = None) -> ExtractRes
     video_id = str(info.get("id") or uuid.uuid4().hex[:12])
     title = str(info.get("title") or "ClipVault Video").strip()
     uploader = info.get("uploader") or info.get("channel") or info.get("creator")
-    thumbnail_url = info.get("thumbnail")
+    thumbnail_url = _sanitize_thumbnail_url(info.get("thumbnail"))
+    canonical_url = str(info.get("webpage_url") or url)
     formats = build_curated_formats(info, duration)
 
     if not from_cache:
         _set_cached_extract_info(url, info)
+        if canonical_url != url:
+            _set_cached_extract_info(canonical_url, info)
 
     return ExtractResponse(
         id=video_id,
-        url=str(info.get("webpage_url") or url),
+        url=canonical_url,
         title=title,
         uploader=str(uploader) if uploader else None,
         platform=platform_id,
         platform_name=platform_name,
         duration=duration,
-        thumbnail_url=str(thumbnail_url) if thumbnail_url else None,
+        thumbnail_url=thumbnail_url,
         formats=formats,
     )
 
@@ -862,9 +917,13 @@ async def resolve_direct_mp4_stream(
         return None
 
     cfg = settings or get_settings()
+    platform_hint, _ = detect_platform(url)
     info = _get_cached_extract_info(url)
     if info is None:
         if not extract_if_missing:
+            return None
+        # YouTube with cookies uses fast metadata / DASH server jobs; avoid wasted extract before job spawn
+        if platform_hint == "youtube" and cfg.ytdlp_cookies_b64:
             return None
         info, from_cache = await _extract_info_guarded(url, cfg)
         _check_duration(info, cfg)
@@ -879,7 +938,7 @@ async def resolve_direct_mp4_stream(
 
     raw_stream_url = str(chosen["url"]).strip()
     try:
-        safe_stream_url = await validate_safe_url(raw_stream_url)
+        safe_stream_url = await validate_strict_url(raw_stream_url)
     except UrlValidationError:
         return None
 
@@ -1165,6 +1224,7 @@ def _build_download_opts(
     cancel_event: threading.Event | None = None,
     *,
     use_proxy: bool = False,
+    ytdlp_logger: _YtDlpLogger | None = None,
 ) -> dict[str, Any]:
     ffmpeg_ok = is_ffmpeg_available()
 
@@ -1176,8 +1236,9 @@ def _build_download_opts(
         "outtmpl": str(temp_dir / "%(id)s.%(ext)s"),
         "quiet": True,
         "no_warnings": False,
-        "logger": _YtDlpLogger(),
+        "logger": ytdlp_logger or _YtDlpLogger(),
         "noplaylist": True,
+        "playlist_items": "1",
         "restrictfilenames": True,
         "max_filesize": settings.max_filesize_bytes,
         "match_filter": _duration_match_filter,
@@ -1266,6 +1327,20 @@ def _build_download_opts(
     return opts
 
 
+def _clear_directory_contents(directory: Path) -> None:
+    """Remove leftover partial files inside temp_dir before retrying another profile."""
+    if not directory.exists():
+        return
+    for item in directory.iterdir():
+        try:
+            if item.is_dir():
+                shutil.rmtree(item, ignore_errors=True)
+            else:
+                item.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def _run_ytdlp_download(
     url: str,
     format_id: str,
@@ -1274,16 +1349,19 @@ def _run_ytdlp_download(
     progress_callback: ProgressCallback | None = None,
     cancel_event: threading.Event | None = None,
 ) -> DownloadedMedia:
-    platform_id, _ = detect_platform(url)
+    platform_id, platform_name = detect_platform(url)
 
     best_error: tuple[MediaError, Exception] | None = None
     extracted_info: dict[str, Any] | None = None
 
-    with _cookies_file_context(settings.ytdlp_cookies_b64) as cookie_file:
+    with _cookies_file_context(settings.ytdlp_cookies_b64, settings.tmp_base_dir) as cookie_file:
         profiles = _select_client_profiles(platform_id, bool(cookie_file))
-        for profile, use_cookies in profiles:
+        for attempt_idx, (profile, use_cookies) in enumerate(profiles):
             if cancel_event is not None and cancel_event.is_set():
                 raise DownloadCancelledError("Download cancelled.")
+            if attempt_idx > 0:
+                _clear_directory_contents(temp_dir)
+            ytdlp_logger = _YtDlpLogger()
             opts = _build_download_opts(
                 temp_dir,
                 format_id,
@@ -1293,6 +1371,7 @@ def _run_ytdlp_download(
                 progress_callback=progress_callback,
                 cancel_event=cancel_event,
                 use_proxy=(platform_id == "youtube"),
+                ytdlp_logger=ytdlp_logger,
             )
             try:
                 with yt_dlp.YoutubeDL(opts) as ydl:
@@ -1307,6 +1386,12 @@ def _run_ytdlp_download(
             except (MediaError, DownloadCancelledError):
                 raise
             except Exception as exc:
+                if ytdlp_logger.saw_rate_limit:
+                    raise MediaError(
+                        "BOT_CHECK",
+                        f"{platform_name} временно ограничил запросы с IP сервера (429). Попробуйте через минуту.",
+                        status_code=429,
+                    ) from exc
                 best_error = _update_best_ytdlp_error(exc, is_download=True, current_best=best_error)
         else:
             assert best_error is not None
@@ -1386,8 +1471,22 @@ async def download_media(
         ) from exc
 
     cfg.tmp_base_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        free_bytes = shutil.disk_usage(cfg.tmp_base_dir).free
+        if free_bytes < cfg.max_filesize_bytes * 2:
+            semaphore.release()
+            raise MediaError(
+                "SERVER_BUSY",
+                "Недостаточно свободного места на сервере. Повторите попытку позже.",
+                status_code=503,
+            )
+    except OSError:
+        pass
+
     temp_dir = cfg.tmp_base_dir / uuid.uuid4().hex
     temp_dir.mkdir(parents=True, exist_ok=True)
+    with _ACTIVE_TEMP_DIRS_LOCK:
+        _ACTIVE_TEMP_DIRS.add(temp_dir)
 
     effective_cancel_event = cancel_event or threading.Event()
     worker_task = asyncio.create_task(
@@ -1422,24 +1521,55 @@ async def download_media(
             raise cancelled_exc
         raise
     finally:
+        with _ACTIVE_TEMP_DIRS_LOCK:
+            _ACTIVE_TEMP_DIRS.discard(temp_dir)
         semaphore.release()
 
 
-def cleanup_expired_temp_dirs(base_dir: Path, ttl_seconds: int) -> int:
-    """Delete temp job directories older than ttl_seconds. Returns count removed."""
+def _latest_entry_mtime(entry: Path) -> float:
+    latest = entry.stat().st_mtime
+    try:
+        for child in entry.rglob("*"):
+            try:
+                child_mtime = child.stat().st_mtime
+                if child_mtime > latest:
+                    latest = child_mtime
+            except OSError:
+                continue
+    except OSError:
+        pass
+    return latest
+
+
+def cleanup_expired_temp_dirs(
+    base_dir: Path,
+    ttl_seconds: int,
+    protected_dirs: set[Path] | None = None,
+) -> int:
+    """Delete temp job directories older than ttl_seconds, skipping active/protected dirs."""
     if not base_dir.exists():
         return 0
+
+    with _ACTIVE_TEMP_DIRS_LOCK:
+        active_snapshot = set(_ACTIVE_TEMP_DIRS)
+    protected = active_snapshot | (protected_dirs or set())
 
     now = time.time()
     removed = 0
     for entry in base_dir.iterdir():
-        if not entry.is_dir():
+        if entry in protected:
             continue
         try:
-            age = now - entry.stat().st_mtime
-            if age >= ttl_seconds:
-                shutil.rmtree(entry, ignore_errors=True)
-                removed += 1
+            if entry.is_dir():
+                age = now - _latest_entry_mtime(entry)
+                if age >= ttl_seconds:
+                    shutil.rmtree(entry, ignore_errors=True)
+                    removed += 1
+            elif entry.is_file() and entry.name.startswith("clipvault_cookies_"):
+                age = now - entry.stat().st_mtime
+                if age >= ttl_seconds:
+                    entry.unlink(missing_ok=True)
+                    removed += 1
         except OSError:
             continue
     return removed

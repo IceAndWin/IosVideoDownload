@@ -124,9 +124,11 @@ def _resolve_and_validate_host(hostname: str, port: int) -> None:
         _check_ip_allowed(ip_obj)
 
 
-async def validate_safe_url(raw_text: str) -> str:
-    """Extract, parse, and SSRF-validate a URL from user-supplied text."""
-    url = extract_url_from_text(raw_text)
+async def validate_strict_url(raw_url: str) -> str:
+    """SSRF-validate an exact URL (such as a redirect Location or CDN stream URL) without substring extraction."""
+    url = raw_url.strip()
+    if not url:
+        raise UrlValidationError("Ссылка отсутствует или некорректна.")
     parsed = urlsplit(url)
 
     scheme = parsed.scheme.lower()
@@ -148,6 +150,12 @@ async def validate_safe_url(raw_text: str) -> str:
     return url
 
 
+async def validate_safe_url(raw_text: str) -> str:
+    """Extract, parse, and SSRF-validate a URL from user-supplied text."""
+    url = extract_url_from_text(raw_text)
+    return await validate_strict_url(url)
+
+
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 
 
@@ -159,7 +167,7 @@ async def resolve_safe_redirects(
     """Manually follow HTTP redirects up to max_hops and SSRF-validate each hop."""
     current_url = url
     async with httpx.AsyncClient(follow_redirects=False, timeout=timeout) as client:
-        for _ in range(max_hops):
+        for _ in range(max_hops + 1):
             try:
                 response = await client.head(current_url)
                 if response.status_code in (405, 501):
@@ -182,7 +190,10 @@ async def resolve_safe_redirects(
             if not location:
                 return current_url
 
-            next_url = urljoin(current_url, location)
-            current_url = await validate_safe_url(next_url)
+            if _ >= max_hops:
+                raise UrlValidationError("Слишком много перенаправлений в ссылке.")
 
-    return current_url
+            next_url = urljoin(current_url, location)
+            current_url = await validate_strict_url(next_url)
+
+    raise UrlValidationError("Слишком много перенаправлений в ссылке.")

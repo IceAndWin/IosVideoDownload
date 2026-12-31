@@ -12,7 +12,7 @@ import shutil
 import uuid
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
 import anyio
 import httpx
@@ -50,7 +50,12 @@ from app.schemas import (
     PlatformsResponse,
     RootResponse,
 )
-from app.security import UrlValidationError, resolve_safe_redirects, validate_safe_url
+from app.security import (
+    UrlValidationError,
+    resolve_safe_redirects,
+    validate_safe_url,
+    validate_strict_url,
+)
 
 FEATURED_PLATFORMS = [
     "TikTok",
@@ -71,20 +76,38 @@ async def _ttl_cleanup_loop() -> None:
     while True:
         settings = get_settings()
         try:
+            protected = job_manager.active_temp_dirs()
             await asyncio.to_thread(
                 cleanup_expired_temp_dirs,
                 settings.tmp_base_dir,
                 settings.tmp_ttl_seconds,
+                protected,
             )
-            job_manager.cleanup_expired_jobs(settings.tmp_ttl_seconds)
-        except Exception:
-            pass
+            await asyncio.to_thread(
+                job_manager.cleanup_expired_jobs,
+                settings.tmp_ttl_seconds,
+            )
+        except Exception as exc:
+            logger.warning("TTL cleanup error: %s", exc)
         await asyncio.sleep(settings.ttl_cleanup_interval_seconds)
 
 
 logger = logging.getLogger("clipvault")
 WEB_DIR = Path(__file__).resolve().parent / "web"
 WEB_INDEX_FILE = WEB_DIR / "index.html"
+_MAX_REQUEST_BODY_BYTES = 64 * 1024
+_DIRECT_PROXY_SEMAPHORE = asyncio.Semaphore(8)
+
+_WEB_CSP = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' https: http: data:; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "frame-ancestors 'none'"
+)
 
 
 def _build_keep_alive_target(raw_url: str | None) -> str | None:
@@ -97,11 +120,9 @@ def _build_keep_alive_target(raw_url: str | None) -> str | None:
     parts = urlsplit(trimmed)
     if parts.scheme.lower() not in {"http", "https"} or not parts.netloc:
         return None
-    normalized = trimmed.rstrip("/")
-    if parts.path.rstrip("/") in {"", "/health"}:
-        if normalized.endswith("/health"):
-            return normalized
-        return f"{normalized}/health"
+    path = parts.path.rstrip("/")
+    if path in {"", "/health"}:
+        return urlunsplit((parts.scheme, parts.netloc, "/health", "", ""))
     return trimmed
 
 
@@ -160,6 +181,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         if keep_alive_task is not None:
             with contextlib.suppress(asyncio.CancelledError):
                 await keep_alive_task
+        job_manager.clear_all()
 
 
 class _SafeStreamingResponse(StreamingResponse):
@@ -303,7 +325,7 @@ async def _handle_download(raw_url: str, format_id: str) -> StreamingResponse:
                     break
 
                 next_url = urljoin(current_url, location)
-                validated_next_url = await validate_safe_url(next_url)
+                validated_next_url = await validate_strict_url(next_url)
                 if _origin_of(validated_next_url) != _origin_of(current_url):
                     req_headers = {
                         k: v
@@ -330,7 +352,7 @@ async def _handle_download(raw_url: str, format_id: str) -> StreamingResponse:
                 await client.aclose()
             raise
 
-        if upstream_resp is not None and upstream_resp.status_code in (200, 206):
+        if upstream_resp is not None and upstream_resp.status_code == 200:
             upstream_cl = upstream_resp.headers.get("content-length")
             content_length = (
                 upstream_cl if upstream_cl and upstream_cl.isdigit() else None
@@ -360,23 +382,24 @@ async def _handle_download(raw_url: str, format_id: str) -> StreamingResponse:
 
             async def _iter_upstream_chunks() -> AsyncIterator[bytes]:
                 bytes_streamed = 0
-                try:
-                    async for chunk in upstream_resp.aiter_bytes(
-                        chunk_size=settings.stream_chunk_size
-                    ):
-                        if not chunk:
-                            continue
-                        bytes_streamed += len(chunk)
-                        if bytes_streamed > max_bytes:
-                            break
-                        yield chunk
-                finally:
-                    with anyio.CancelScope(shield=True):
-                        try:
-                            await upstream_resp.aclose()
-                        finally:
-                            if not client.is_closed:
-                                await client.aclose()
+                async with _DIRECT_PROXY_SEMAPHORE:
+                    try:
+                        async for chunk in upstream_resp.aiter_bytes(
+                            chunk_size=settings.stream_chunk_size
+                        ):
+                            if not chunk:
+                                continue
+                            bytes_streamed += len(chunk)
+                            if bytes_streamed > max_bytes:
+                                raise RuntimeError("Upstream stream exceeded MAX_FILESIZE_MB")
+                            yield chunk
+                    finally:
+                        with anyio.CancelScope(shield=True):
+                            try:
+                                await upstream_resp.aclose()
+                            finally:
+                                if not client.is_closed:
+                                    await client.aclose()
 
             return _SafeStreamingResponse(
                 _iter_upstream_chunks(),
@@ -419,7 +442,21 @@ def create_app(initial_settings: Settings | None = None) -> FastAPI:
             request.url.path == "/api/v1"
             or request.url.path.startswith("/api/v1/")
         )
-        if expected_key and is_protected_api and request.method != "OPTIONS":
+        raw_cl = request.headers.get("content-length")
+        if (
+            request.method in {"POST", "PUT", "PATCH"}
+            and raw_cl
+            and raw_cl.isdigit()
+            and int(raw_cl) > _MAX_REQUEST_BODY_BYTES
+        ):
+            response = JSONResponse(
+                status_code=413,
+                content=ErrorResponse(
+                    detail="Слишком большой размер запроса.",
+                    error_code="INVALID_URL",
+                ).model_dump(),
+            )
+        elif expected_key and is_protected_api and request.method != "OPTIONS":
             provided_key = request.headers.get("x-api-key") or ""
             if not hmac.compare_digest(
                 provided_key.encode("utf-8"),
@@ -509,75 +546,83 @@ def create_app(initial_settings: Settings | None = None) -> FastAPI:
             ).model_dump(),
         )
 
-    def _serve_web_index() -> HTMLResponse:
-        html = WEB_INDEX_FILE.read_text(encoding="utf-8")
-        return HTMLResponse(
-            content=html,
-            headers={"Cache-Control": "no-cache"},
+    def _serve_web_file(
+        file_path: Path,
+        media_type: str,
+        *,
+        cache_control: str = "public, max-age=86400",
+        extra_headers: dict[str, str] | None = None,
+    ) -> Response:
+        if not file_path.is_file():
+            return JSONResponse(status_code=404, content={"detail": "Not found"})
+        headers = {"Cache-Control": cache_control}
+        if extra_headers:
+            headers.update(extra_headers)
+        return FileResponse(file_path, media_type=media_type, headers=headers)
+
+    def _serve_web_index(*, vary_accept: bool = False) -> Response:
+        extra = {
+            "Content-Security-Policy": _WEB_CSP,
+            "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+        }
+        if vary_accept:
+            extra["Vary"] = "Accept"
+        return _serve_web_file(
+            WEB_INDEX_FILE,
+            "text/html; charset=utf-8",
+            cache_control="no-cache",
+            extra_headers=extra,
         )
 
     @fastapi_app.api_route("/", methods=["GET", "HEAD"], response_model=None)
-    async def root(request: Request) -> RootResponse | HTMLResponse:
+    async def root(request: Request) -> Response:
         accept = (request.headers.get("accept") or "").lower()
         if "text/html" in accept and WEB_INDEX_FILE.is_file():
-            return _serve_web_index()
-        return RootResponse(
-            service="clipvault-api",
-            docs="/docs" if startup_settings.enable_docs else "",
-            health="/health",
+            return _serve_web_index(vary_accept=True)
+        return JSONResponse(
+            content=RootResponse(
+                service="clipvault-api",
+                docs="/docs" if startup_settings.enable_docs else "",
+                health="/health",
+            ).model_dump(),
+            headers={"Vary": "Accept"},
         )
 
     @fastapi_app.api_route("/app", methods=["GET", "HEAD"], response_model=None)
-    async def web_app() -> HTMLResponse:
+    async def web_app() -> Response:
         return _serve_web_index()
 
     @fastapi_app.api_route("/manifest.webmanifest", methods=["GET", "HEAD"], response_model=None)
-    async def web_manifest() -> FileResponse:
-        return FileResponse(
+    async def web_manifest() -> Response:
+        return _serve_web_file(
             WEB_DIR / "manifest.webmanifest",
-            media_type="application/manifest+json",
-            headers={"Cache-Control": "public, max-age=3600"},
+            "application/manifest+json",
+            cache_control="public, max-age=3600",
         )
 
     @fastapi_app.api_route("/sw.js", methods=["GET", "HEAD"], response_model=None)
-    async def web_service_worker() -> FileResponse:
-        return FileResponse(
+    async def web_service_worker() -> Response:
+        return _serve_web_file(
             WEB_DIR / "sw.js",
-            media_type="application/javascript",
-            headers={"Cache-Control": "no-cache"},
+            "application/javascript",
+            cache_control="no-cache",
         )
 
     @fastapi_app.api_route("/apple-touch-icon.png", methods=["GET", "HEAD"], response_model=None)
-    async def apple_touch_icon() -> FileResponse:
-        return FileResponse(
-            WEB_DIR / "apple-touch-icon.png",
-            media_type="image/png",
-            headers={"Cache-Control": "public, max-age=86400"},
-        )
+    async def apple_touch_icon() -> Response:
+        return _serve_web_file(WEB_DIR / "apple-touch-icon.png", "image/png")
 
     @fastapi_app.api_route("/icon-192.png", methods=["GET", "HEAD"], response_model=None)
-    async def icon_192() -> FileResponse:
-        return FileResponse(
-            WEB_DIR / "icon-192.png",
-            media_type="image/png",
-            headers={"Cache-Control": "public, max-age=86400"},
-        )
+    async def icon_192() -> Response:
+        return _serve_web_file(WEB_DIR / "icon-192.png", "image/png")
 
     @fastapi_app.api_route("/icon-512.png", methods=["GET", "HEAD"], response_model=None)
-    async def icon_512() -> FileResponse:
-        return FileResponse(
-            WEB_DIR / "icon-512.png",
-            media_type="image/png",
-            headers={"Cache-Control": "public, max-age=86400"},
-        )
+    async def icon_512() -> Response:
+        return _serve_web_file(WEB_DIR / "icon-512.png", "image/png")
 
     @fastapi_app.api_route("/favicon.png", methods=["GET", "HEAD"], response_model=None)
-    async def favicon_png() -> FileResponse:
-        return FileResponse(
-            WEB_DIR / "favicon.png",
-            media_type="image/png",
-            headers={"Cache-Control": "public, max-age=86400"},
-        )
+    async def favicon_png() -> Response:
+        return _serve_web_file(WEB_DIR / "favicon.png", "image/png")
 
     @fastapi_app.api_route("/health", methods=["GET", "HEAD"], response_model=HealthResponse)
     async def health() -> HealthResponse:
@@ -671,6 +716,28 @@ def create_app(initial_settings: Settings | None = None) -> FastAPI:
                 ).model_dump(),
             )
         return status
+
+    @fastapi_app.head("/api/v1/jobs/{job_id}/file", response_model=None)
+    async def head_download_job_file(job_id: str) -> Response:
+        state, media = job_manager.peek_file_for_head(job_id)
+        if state == "not_ready":
+            return Response(status_code=409)
+        if state == "not_found" or media is None:
+            return Response(status_code=404)
+        headers = _build_media_headers(
+            filename=media.filename,
+            title=media.title,
+            platform=media.platform,
+            ext=media.ext,
+            content_length=media.filesize,
+            stream_mode="server-job",
+        )
+        return StreamingResponse(
+            iter(()),
+            status_code=200,
+            media_type=media.content_type,
+            headers=headers,
+        )
 
     @fastapi_app.get("/api/v1/jobs/{job_id}/file", response_model=None)
     async def download_job_file(job_id: str) -> StreamingResponse | JSONResponse:

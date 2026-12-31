@@ -1,7 +1,30 @@
+{
+    servers {
+        timeouts {
+            read_header 10s
+            idle 2m
+        }
+    }
+}
+
 {$DOMAIN} {
     encode zstd gzip
 
+    request_body {
+        max_size 64KB
+    }
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        -Server
+    }
+
     reverse_proxy clipvault-api:8000 {
         flush_interval -1
+        header_up -CF-Connecting-IP
+        header_up X-Real-IP {remote_host}
+        transport http {
+            response_header_timeout 360s
+        }
     }
 }

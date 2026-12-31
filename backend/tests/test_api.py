@@ -422,18 +422,26 @@ def test_server_busy_when_semaphore_exhausted(
 def test_cleanup_expired_temp_dirs(tmp_path: Path) -> None:
     stale_dir = tmp_path / "stale_job"
     fresh_dir = tmp_path / "fresh_job"
+    active_child_dir = tmp_path / "active_child_job"
     stale_dir.mkdir()
     fresh_dir.mkdir()
-    (stale_dir / "video.mp4").write_bytes(b"old")
+    active_child_dir.mkdir()
+    stale_file = stale_dir / "video.mp4"
+    stale_file.write_bytes(b"old")
     (fresh_dir / "video.mp4").write_bytes(b"new")
+    (active_child_dir / "video.mp4").write_bytes(b"just-written")
 
     old_time = time.time() - 1000
+    os.utime(stale_file, (old_time, old_time))
     os.utime(stale_dir, (old_time, old_time))
+    # Directory mtime is old, but child file is fresh -> must NOT be deleted mid-download
+    os.utime(active_child_dir, (old_time, old_time))
 
     removed = downloader.cleanup_expired_temp_dirs(tmp_path, ttl_seconds=900)
     assert removed == 1
     assert not stale_dir.exists()
     assert fresh_dir.exists()
+    assert active_child_dir.exists()
 
 
 def test_audio_mp3_download_and_invalid_body_error(
@@ -1634,6 +1642,7 @@ def test_rate_limit_antispoofing_rightmost_xff_and_cf_connecting_ip(
     monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", _DummyYDL)
     monkeypatch.setenv("RATE_LIMIT_ENABLED", "true")
     monkeypatch.setenv("RATE_LIMIT_EXTRACT_PER_MIN", "2")
+    monkeypatch.setenv("TRUST_CLOUDFLARE_HEADERS", "false")
 
     with TestClient(app) as client:
         # Attacker rotates spoofed leftmost IP in XFF, while proxy appends true public IP 1.2.3.4 + private 10.0.0.1
@@ -1654,7 +1663,42 @@ def test_rate_limit_antispoofing_rightmost_xff_and_cf_connecting_ip(
         assert blocked.status_code == 429
         assert blocked.json()["error_code"] == "RATE_LIMITED"
 
-        # CF-Connecting-IP takes priority over spoofed X-Forwarded-For
+        # By default (TRUST_CLOUDFLARE_HEADERS=false), spoofed CF-Connecting-IP cannot bypass rate limit
+        spoofed_cf = client.post(
+            "/api/v1/extract",
+            json={"url": "https://www.tiktok.com/@u/video/1"},
+            headers={
+                "CF-Connecting-IP": "1.0.0.1",
+                "X-Forwarded-For": "1.2.3.4",
+            },
+        )
+        assert spoofed_cf.status_code == 429
+
+        # Trusted reverse-proxy X-Real-IP is honored when set
+        for _ in range(2):
+            real_ip_ok = client.post(
+                "/api/v1/extract",
+                json={"url": "https://www.tiktok.com/@u/video/1"},
+                headers={
+                    "X-Real-IP": "1.1.1.1",
+                    "X-Forwarded-For": "1.2.3.4",
+                },
+            )
+            assert real_ip_ok.status_code == 200
+
+        real_ip_blocked = client.post(
+            "/api/v1/extract",
+            json={"url": "https://www.tiktok.com/@u/video/1"},
+            headers={
+                "X-Real-IP": "1.1.1.1",
+                "X-Forwarded-For": "8.8.4.4",
+            },
+        )
+        assert real_ip_blocked.status_code == 429
+
+    # When TRUST_CLOUDFLARE_HEADERS=true, CF-Connecting-IP takes priority
+    monkeypatch.setenv("TRUST_CLOUDFLARE_HEADERS", "true")
+    with TestClient(app) as client:
         for _ in range(2):
             cf_ok = client.post(
                 "/api/v1/extract",
@@ -1821,17 +1865,15 @@ def test_concurrent_job_file_returns_409_and_single_cleanup(
     assert state1 == "ok"
     assert acquired_media is not None
 
-    # Second concurrent caller via HTTP gets 409 JOB_NOT_READY
+    # Second concurrent caller via HTTP gets 409 JOB_NOT_READY, then after releasing lock streams cleanly once
     with TestClient(app) as client:
         res_race = client.get("/api/v1/jobs/racejob123/file")
         assert res_race.status_code == 409
         assert res_race.json()["error_code"] == "JOB_NOT_READY"
 
-    # Reset streaming flag and stream via HTTP -> cleanup runs strictly once
-    with job_manager._lock:
-        job_manager._jobs["racejob123"].streaming = False
+        with job_manager._lock:
+            job_manager._jobs["racejob123"].streaming = False
 
-    with TestClient(app) as client:
         res_ok = client.get("/api/v1/jobs/racejob123/file")
         assert res_ok.status_code == 200
         assert len(res_ok.content) == 64 * 1024 * 2
@@ -2169,3 +2211,163 @@ def test_web_pwa_routes_and_content_negotiation() -> None:
             assert icon_res.status_code == 200
             assert icon_res.headers["content-type"] == "image/png"
             assert icon_res.content.startswith(b"\x89PNG")
+
+        # Content negotiation caching + security headers on web routes
+        assert "Accept" in api_root.headers.get("vary", "")
+        assert "Accept" in browser_root.headers.get("vary", "")
+        assert "default-src 'self'" in browser_root.headers.get("content-security-policy", "")
+        assert "default-src 'self'" in app_page.headers.get("content-security-policy", "")
+        assert "camera=()" in app_page.headers.get("permissions-policy", "")
+
+
+def test_oversized_request_body_rejected_with_413() -> None:
+    with TestClient(app) as client:
+        huge_payload = "x" * 70_000
+        res = client.post(
+            "/api/v1/extract",
+            content=huge_payload,
+            headers={"Content-Type": "application/json"},
+        )
+        assert res.status_code == 413
+        assert res.json()["error_code"] == "INVALID_URL"
+
+
+def test_live_stream_rejected_and_playlist_items_capped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _mock_public_dns(monkeypatch)
+    cfg = Settings(tmp_base_dir=tmp_path)
+
+    # playlist_items must be capped to "1" on download opts and extract opts
+    download_opts = downloader._build_download_opts(tmp_path, "best", cfg, None, None)
+    assert download_opts.get("playlist_items") == "1"
+
+    captured_extract_opts: list[dict[str, Any]] = []
+
+    class _LiveStreamYDL:
+        def __init__(self, opts: dict[str, Any]) -> None:
+            self.opts = opts
+            captured_extract_opts.append(opts)
+
+        def __enter__(self) -> "_LiveStreamYDL":
+            return self
+
+        def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
+            return False
+
+        def extract_info(self, url: str, download: bool = False) -> dict[str, Any]:
+            return {
+                "id": "live123",
+                "title": "Live Now",
+                "is_live": True,
+                "live_status": "is_live",
+                "formats": [],
+            }
+
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", _LiveStreamYDL)
+    with TestClient(app) as client:
+        res = client.post(
+            "/api/v1/extract",
+            json={"url": "https://www.youtube.com/watch?v=live1234567"},
+        )
+        assert res.status_code == 400
+        assert res.json()["error_code"] == "UNSUPPORTED_URL"
+    assert captured_extract_opts
+    assert captured_extract_opts[0].get("playlist_items") == "1"
+
+
+def test_head_job_file_is_non_destructive(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _mock_public_dns(monkeypatch)
+    monkeypatch.setenv("TMP_BASE_DIR", str(tmp_path))
+
+    job_dir = tmp_path / "head_probe_job"
+    job_dir.mkdir(parents=True, exist_ok=True)
+    media_file = job_dir / "video.mp4"
+    media_bytes = b"\x00\x00\x00\x18ftypmp42testpayload"
+    media_file.write_bytes(media_bytes)
+
+    from app.jobs import JobRecord
+    from app.main import job_manager
+
+    rec = JobRecord(
+        job_id="headprobe123",
+        url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        format_id="best",
+        status="ready",
+        stage="ready",
+        percent=100.0,
+        media=downloader.DownloadedMedia(
+            file_path=media_file,
+            temp_dir=job_dir,
+            ext="mp4",
+            content_type="video/mp4",
+            title="Probe Video",
+            platform="youtube",
+            filename="probe.mp4",
+            filesize=len(media_bytes),
+        ),
+    )
+
+    with TestClient(app) as client:
+        with job_manager._lock:
+            job_manager._jobs[rec.job_id] = rec
+
+        # HEAD probes should not delete or consume the file
+        head_res = client.head(f"/api/v1/jobs/{rec.job_id}/file")
+        assert head_res.status_code == 200
+        assert head_res.headers.get("content-length") == str(len(media_bytes))
+        assert media_file.exists()
+
+        # Subsequent GET succeeds and streams the full bytes
+        get_res = client.get(f"/api/v1/jobs/{rec.job_id}/file")
+        assert get_res.status_code == 200
+        assert get_res.content == media_bytes
+
+
+def test_cleanup_expired_temp_dirs_respects_protected_dirs(tmp_path: Path) -> None:
+    active_dir = tmp_path / "active_job_dir"
+    stale_dir = tmp_path / "stale_job_dir"
+    active_dir.mkdir()
+    stale_dir.mkdir()
+
+    old_ts = time.time() - 7200
+    os.utime(active_dir, (old_ts, old_ts))
+    os.utime(stale_dir, (old_ts, old_ts))
+
+    removed = downloader.cleanup_expired_temp_dirs(
+        tmp_path,
+        ttl_seconds=60,
+        protected_dirs={active_dir.resolve()},
+    )
+    assert removed == 1
+    assert active_dir.exists()
+    assert not stale_dir.exists()
+
+
+def test_validate_strict_url_and_redirect_loop_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _mock_public_dns(monkeypatch)
+
+    with pytest.raises(security.UrlValidationError):
+        asyncio.run(security.validate_strict_url("check this https://cdn.example.com/video.mp4"))
+
+    assert (
+        asyncio.run(security.validate_strict_url("https://cdn.example.com/video.mp4"))
+        == "https://cdn.example.com/video.mp4"
+    )
+
+    async def fake_infinite_redirect(
+        self: httpx.AsyncClient, url: str, *args: Any, **kwargs: Any
+    ) -> httpx.Response:
+        return httpx.Response(
+            302,
+            headers={"Location": "https://cdn.example.com/next"},
+            request=httpx.Request("HEAD", url),
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "head", fake_infinite_redirect)
+    with pytest.raises(security.UrlValidationError):
+        asyncio.run(security.resolve_safe_redirects("https://cdn.example.com/start", max_hops=2))

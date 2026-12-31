@@ -72,11 +72,12 @@ class Settings:
     download_semaphore_timeout: float = _get_float_env("DOWNLOAD_SEMAPHORE_TIMEOUT", 15.0)
     stream_chunk_size: int = 64 * 1024  # 64 KB
     ttl_cleanup_interval_seconds: int = _get_int_env("TTL_CLEANUP_INTERVAL_SECONDS", 60)
-    ytdlp_cookies_b64: str | None = os.getenv("YTDLP_COOKIES_B64") or None
+    ytdlp_cookies_b64: str | None = _get_str_env("YTDLP_COOKIES_B64")
     ytdlp_proxy: str | None = _get_str_env("YTDLP_PROXY")
     rate_limit_enabled: bool = _get_bool_env("RATE_LIMIT_ENABLED", True)
     rate_limit_extract_per_min: int = _get_int_env("RATE_LIMIT_EXTRACT_PER_MIN", 30)
     rate_limit_download_per_min: int = _get_int_env("RATE_LIMIT_DOWNLOAD_PER_MIN", 15)
+    trust_cloudflare_headers: bool = _get_bool_env("TRUST_CLOUDFLARE_HEADERS", False)
     app_api_key: str | None = _get_str_env("APP_API_KEY")
     cors_allowed_origins: tuple[str, ...] = _get_origins_env("CORS_ALLOWED_ORIGINS", ("*",))
     enable_docs: bool = _get_bool_env("ENABLE_DOCS", True)
@@ -103,11 +104,12 @@ def get_settings() -> Settings:
         max_concurrent_downloads=_get_int_env("MAX_CONCURRENT_DOWNLOADS", 2),
         download_semaphore_timeout=_get_float_env("DOWNLOAD_SEMAPHORE_TIMEOUT", 15.0),
         ttl_cleanup_interval_seconds=_get_int_env("TTL_CLEANUP_INTERVAL_SECONDS", 60),
-        ytdlp_cookies_b64=os.getenv("YTDLP_COOKIES_B64") or None,
+        ytdlp_cookies_b64=_get_str_env("YTDLP_COOKIES_B64"),
         ytdlp_proxy=_get_str_env("YTDLP_PROXY"),
         rate_limit_enabled=_get_bool_env("RATE_LIMIT_ENABLED", True),
         rate_limit_extract_per_min=_get_int_env("RATE_LIMIT_EXTRACT_PER_MIN", 30),
         rate_limit_download_per_min=_get_int_env("RATE_LIMIT_DOWNLOAD_PER_MIN", 15),
+        trust_cloudflare_headers=_get_bool_env("TRUST_CLOUDFLARE_HEADERS", False),
         app_api_key=_get_str_env("APP_API_KEY"),
         cors_allowed_origins=_get_origins_env("CORS_ALLOWED_ORIGINS", ("*",)),
         enable_docs=_get_bool_env("ENABLE_DOCS", True),
