@@ -1619,7 +1619,11 @@
       delBtn.appendChild(makeSvgIcon("close"));
       delBtn.addEventListener("click", () => removeHistoryItem(item.url));
 
-      row.append(btn, saveBtn, copyBtn, delBtn);
+      const actions = document.createElement("div");
+      actions.className = "history-actions";
+      actions.append(saveBtn, copyBtn, delBtn);
+
+      row.append(btn, actions);
       dom.historyList.appendChild(row);
     });
   }

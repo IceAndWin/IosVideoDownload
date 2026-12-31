@@ -1104,34 +1104,48 @@ summary:focus-visible {
 
 .history-row {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
 }
 
 .history-item {
-  flex: 1;
+  width: 100%;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 10px;
-  border-radius: 13px;
-  border: 1px solid var(--border);
-  background: var(--surface-subtle);
+  gap: 11px;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
   color: var(--text);
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.15s ease;
 }
 
-.history-item:hover {
-  border-color: var(--border-strong);
+.history-item:hover .history-title {
+  color: var(--accent);
+}
+
+.history-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.history-actions .history-save-btn {
+  flex: 1;
+  height: 36px;
 }
 
 .history-thumb {
-  width: 54px;
-  height: 36px;
-  border-radius: 8px;
+  width: 64px;
+  height: 42px;
+  border-radius: 9px;
   object-fit: cover;
   background: var(--surface);
   flex-shrink: 0;
@@ -1145,13 +1159,15 @@ summary:focus-visible {
 .history-title {
   font-size: 13.5px;
   font-weight: 600;
-  white-space: nowrap;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .history-sub {
-  margin-top: 2px;
+  margin-top: 3px;
   font-size: 11.5px;
   color: var(--text-secondary);
   white-space: nowrap;
@@ -1160,11 +1176,11 @@ summary:focus-visible {
 }
 
 .history-action-btn {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: var(--surface-subtle);
+  background: var(--surface);
   color: var(--text-secondary);
   cursor: pointer;
   flex-shrink: 0;
