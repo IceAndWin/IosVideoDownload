@@ -650,6 +650,22 @@ def create_app(initial_settings: Settings | None = None) -> FastAPI:
     async def favicon_png() -> Response:
         return _serve_web_file(WEB_DIR / "favicon.png", "image/png")
 
+    @fastapi_app.api_route("/robots.txt", methods=["GET", "HEAD"], response_model=None)
+    async def web_robots() -> Response:
+        return _serve_web_file(
+            WEB_DIR / "robots.txt",
+            "text/plain; charset=utf-8",
+            cache_control="public, max-age=3600",
+        )
+
+    @fastapi_app.api_route("/sitemap.xml", methods=["GET", "HEAD"], response_model=None)
+    async def web_sitemap() -> Response:
+        return _serve_web_file(
+            WEB_DIR / "sitemap.xml",
+            "application/xml; charset=utf-8",
+            cache_control="public, max-age=3600",
+        )
+
     @fastapi_app.api_route("/health", methods=["GET", "HEAD"], response_model=HealthResponse)
     async def health() -> HealthResponse:
         settings = get_settings()

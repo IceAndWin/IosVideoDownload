@@ -2240,6 +2240,19 @@ def test_web_pwa_routes_and_content_negotiation() -> None:
 
         assert manifest.json().get("share_target", {}).get("action") == "/app"
 
+        # SEO routes & Open Graph metadata
+        robots = client.get("/robots.txt")
+        assert robots.status_code == 200
+        assert "Disallow: /api/" in robots.text
+        assert "Sitemap: https://clipvault-go.duckdns.org/sitemap.xml" in robots.text
+
+        sitemap = client.get("/sitemap.xml")
+        assert sitemap.status_code == 200
+        assert "xml" in sitemap.headers["content-type"]
+        assert "<loc>https://clipvault-go.duckdns.org/</loc>" in sitemap.text
+        assert 'rel="canonical"' in browser_root.text
+        assert 'property="og:title"' in browser_root.text
+
 
 def test_oversized_request_body_rejected_with_413() -> None:
     with TestClient(app) as client:
