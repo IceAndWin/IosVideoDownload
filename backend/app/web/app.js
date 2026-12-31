@@ -6,34 +6,42 @@
     theme: "clipvault_theme",
     history: "clipvault_web_history",
     installDismissed: "clipvault_install_dismissed",
-    autoSearch: "clipvault_auto_search",
   };
 
   const I18N = {
     ru: {
       pageTitle: "ClipVault — Скачать видео",
       tagline: "Быстрое скачивание видео",
+      statusTitle: "Статус сервера",
       statusChecking: "Проверка...",
       statusOnline: "Онлайн",
       statusOffline: "Офлайн",
+      toggleTheme: "Сменить тему",
+      switchLanguage: "Переключить язык",
+      navigationLabel: "Навигация",
+      mobileNavAria: "Нижняя навигация",
+      installBannerAria: "Установить приложение",
+      closeLabel: "Закрыть",
+      clearLabel: "Очистить поле",
+      videoQualityAria: "Качество видео",
+      faqAria: "Частые вопросы",
       navDownload: "Скачать",
       navHistory: "История",
       navInstall: "На экран",
       installTitle: "Установите ClipVault как приложение",
-      installDesc: "Работает на главном экране iPhone и Android без App Store",
+      installDesc: "Работает с главного экрана iPhone и Android без App Store",
       installCta: "Установить",
-      moreSites: "+1000 сайтов",
       inputLabel: "Ссылка на видео",
-      autoSearch: "Авто-поиск",
-      inputPlaceholder: "https://youtube.com/... или tiktok.com/...",
+      inputPlaceholder: "Вставьте ссылку на видео...",
       paste: "Вставить",
       findVideo: "Найти видео",
       searching: "Ищем видео...",
       quickHd: "1080p",
+      quickHdTitle: "Быстрое скачивание в 1080p (или из буфера обмена)",
+      supportedLine: "TikTok · YouTube · Instagram · X · VK · Reddit · Vimeo · +1000 сайтов",
       errorHeading: "Ошибка",
       retry: "Повторить",
       chooseQuality: "Выберите качество",
-      copyDirectAppLink: "Ссылка ClipVault",
       download: "Скачать",
       downloadVideo: "Скачать {quality}",
       downloadAudio: "Скачать {ext}",
@@ -45,23 +53,35 @@
       fileReadyDesc: "Нажмите кнопку ниже, чтобы сохранить файл на устройство.",
       saveToDevice: "Сохранить на устройство",
       downloadAgain: "Скачать ещё раз",
+      downloadAnother: "Скачать другое видео",
       iosSaveTip: "На iPhone файл сохранится в «Файлы → Загрузки». Откройте его там → Поделиться → «Сохранить видео» для переноса в Фото.",
+      faqTitle: "Частые вопросы",
+      faqQ1: "Как сохранить видео в «Фото» на iPhone?",
+      faqA1: "После нажатия «Сохранить на устройство» Safari скачает файл в приложение «Файлы» (папка «Загрузки»). Откройте видео там, нажмите «Поделиться» и выберите «Сохранить видео» — оно сразу появится в галерее «Фото».",
+      faqQ2: "Какие сайты и форматы поддерживаются?",
+      faqA2: "Поддерживаются TikTok, YouTube, Instagram Reels, X (Twitter), VK, Reddit, Vimeo, Twitch и более 1000 других платформ. Видео автоматически собирается в MP4 (H.264 + AAC), полностью совместимый с iOS и Android, также доступно извлечение аудио в MP3.",
+      faqQ3: "Как установить ClipVault на экран «Домой»?",
+      faqA3: "На iPhone откройте сайт в Safari → нажмите «Поделиться» → «На экран «Домой»». На Android нажмите «Установить» в браузере Chrome — после этого ClipVault появится и в системном меню «Поделиться».",
+      faqQ4: "Хранятся ли мои видео или история на сервере?",
+      faqA4: "Нет. Каждый скачанный файл привязан к защищённому одноразовому токену и автоматически удаляется с сервера сразу после передачи на устройство. История ссылок хранится только локально в вашем браузере.",
       recentLinks: "Недавние ссылки",
       clearHistory: "Очистить всё",
       historySearchPlaceholder: "Поиск по истории...",
       historyEmptyTitle: "Пока пусто",
       historyEmptyDesc: "Ссылки, которые вы найдёте, автоматически сохранятся здесь на вашем устройстве.",
       historyNoMatches: "Ничего не найдено",
+      copyLinkAria: "Копировать ссылку",
+      deleteItemAria: "Удалить запись",
       shareWithFriends: "Поделиться с друзьями",
       howToInstall: "Установка и Shortcuts",
-      footerNote: "Без регистрации и рекламы · Безопасные токены загрузки · Файлы удаляются сразу после передачи",
+      footerNote: "Без регистрации и рекламы · Файлы удаляются сразу после передачи",
       modalTitle: "Как установить ClipVault",
       modalIosHeader: "iPhone / iPad (Safari)",
       step1: "Откройте эту страницу в <strong>Safari</strong> и нажмите кнопку <strong>«Поделиться»</strong> (квадрат со стрелкой вверх).",
       step2: "Пролистайте вниз и выберите <strong>«На экран «Домой»»</strong> (Add to Home Screen).",
       step3: "Нажмите <strong>«Добавить»</strong> — иконка ClipVault появится на экране навсегда без App Store.",
       modalShortcutsHeader: "Быстрый шаринг (Android и iOS Shortcuts)",
-      modalShortcutsDesc: "На Android после установки PWA ClipVault сразу появится в системном меню «Поделиться». На iPhone можно создать команду в «Быстрых командах» (Shortcuts): «Открыть URL» с адресом ниже:",
+      modalShortcutsDesc: "На Android после установки PWA ClipVault сразу появится в системном меню «Поделиться». На iPhone можно создать команду в «Быстрых командах» (Shortcuts) — действие «Открыть URL» с адресом:",
       copy: "Копировать",
       gotIt: "Понятно",
       audioOnly: "Только аудио",
@@ -72,19 +92,23 @@
       etaUnit: "сек",
       unitKB: "КБ",
       unitMB: "МБ",
-      quotaTooltip: "Осталось скачиваний сегодня: {rem} из {lim}",
+      timeJustNow: "только что",
+      timeMinAgo: "{n} мин назад",
+      timeHourAgo: "{n} ч назад",
+      timeYesterday: "вчера",
+      timeDaysAgo: "{n} дн назад",
       toastCopiedLink: "Ссылка скопирована!",
       toastCopiedApp: "Ссылка на ClipVault скопирована — отправьте друзьям!",
       toastCopiedShortcut: "Шаблон для iOS Shortcuts скопирован!",
-      toastClipboardEmpty: "Буфер обмена пуст или нет доступа — вставьте ссылку вручную.",
+      toastClipboardEmpty: "Буфер обмена пуст — вставьте ссылку вручную.",
+      toastPasteFirst: "Вставьте ссылку на видео, и мы сразу скачаем в 1080p.",
       toastSharedUrlDetected: "Ссылка получена — ищем видео...",
       toastDownloadStarted: "Загрузка файла началась!",
       toastPreparingAgain: "Готовим файл повторно...",
       errInvalidUrl: "Вставьте корректную ссылку http:// или https:// на видео.",
       errNetwork: "Не удалось связаться с сервером. Проверьте интернет и попробуйте снова.",
       errTimeout: "Сервер отвечает слишком долго. Попробуйте ещё раз.",
-      errRateLimited: "Превышен лимит запросов. Повторите через {sec} сек.",
-      errDailyLimit: "Суточный лимит скачиваний с вашего IP исчерпан. Попробуйте позже.",
+      errRateLimited: "Слишком много запросов. Повторите через {sec} сек.",
       errServerBusy: "Сервер сейчас занят другой загрузкой. Попробуйте через несколько секунд.",
       errGeoBlocked: "Видео недоступно в регионе сервера или удалено.",
       errBotCheck: "Платформа временно запросила проверку (429/CAPTCHA). Попробуйте чуть позже.",
@@ -96,27 +120,36 @@
     en: {
       pageTitle: "ClipVault — Video Downloader",
       tagline: "Fast mobile video downloader",
+      statusTitle: "Server status",
       statusChecking: "Checking...",
       statusOnline: "Online",
       statusOffline: "Offline",
+      toggleTheme: "Toggle theme",
+      switchLanguage: "Switch language",
+      navigationLabel: "Navigation",
+      mobileNavAria: "Bottom navigation",
+      installBannerAria: "Install app",
+      closeLabel: "Close",
+      clearLabel: "Clear input",
+      videoQualityAria: "Video quality",
+      faqAria: "Frequently asked questions",
       navDownload: "Download",
       navHistory: "History",
       navInstall: "Install",
       installTitle: "Install ClipVault as an App",
       installDesc: "Works from your iPhone or Android Home Screen with no App Store",
       installCta: "Install",
-      moreSites: "+1000 sites",
       inputLabel: "Video link",
-      autoSearch: "Auto-find",
-      inputPlaceholder: "https://youtube.com/... or tiktok.com/...",
+      inputPlaceholder: "Paste a video link...",
       paste: "Paste",
       findVideo: "Find Video",
       searching: "Searching...",
       quickHd: "1080p",
+      quickHdTitle: "Quick 1080p download (uses clipboard if empty)",
+      supportedLine: "TikTok · YouTube · Instagram · X · VK · Reddit · Vimeo · +1000 sites",
       errorHeading: "Error",
       retry: "Try again",
       chooseQuality: "Choose quality",
-      copyDirectAppLink: "ClipVault Link",
       download: "Download",
       downloadVideo: "Download {quality}",
       downloadAudio: "Download {ext}",
@@ -128,16 +161,28 @@
       fileReadyDesc: "Tap the button below to save the file to your device.",
       saveToDevice: "Save to Device",
       downloadAgain: "Download again",
+      downloadAnother: "Download another video",
       iosSaveTip: "On iPhone, the file saves to Files → Downloads. Open it → Share → Save Video to move it to Photos.",
+      faqTitle: "FAQ",
+      faqQ1: "How do I save a video to Photos on iPhone?",
+      faqA1: "After tapping Save to Device, Safari saves the video to the Files app (Downloads folder). Open it there, tap Share, and choose Save Video to move it straight to Photos.",
+      faqQ2: "Which sites and formats are supported?",
+      faqA2: "TikTok, YouTube, Instagram Reels, X (Twitter), VK, Reddit, Vimeo, Twitch, and 1000+ other sites. Videos are packaged as iOS/Android-ready MP4 (H.264 + AAC), plus MP3 audio extraction.",
+      faqQ3: "How do I add ClipVault to my Home Screen?",
+      faqA3: "On iPhone, open this page in Safari → tap Share → Add to Home Screen. On Android, tap Install in Chrome — ClipVault will also appear inside the Android Share sheet.",
+      faqQ4: "Are my videos or history stored on the server?",
+      faqA4: "No. Every download is protected by a single-use token and deleted from the server immediately after transfer. Your link history stays strictly local in your browser.",
       recentLinks: "Recent links",
       clearHistory: "Clear all",
       historySearchPlaceholder: "Search history...",
       historyEmptyTitle: "No history yet",
       historyEmptyDesc: "Videos you look up are automatically saved here on your device.",
       historyNoMatches: "No matching links",
+      copyLinkAria: "Copy link",
+      deleteItemAria: "Delete item",
       shareWithFriends: "Share with friends",
       howToInstall: "Install & Shortcuts",
-      footerNote: "No sign-up or ads · Signed download tokens · Files deleted immediately after transfer",
+      footerNote: "No sign-up or ads · Files deleted immediately after transfer",
       modalTitle: "Install ClipVault",
       modalIosHeader: "iPhone / iPad (Safari)",
       step1: "Open this page in <strong>Safari</strong> and tap the <strong>Share</strong> button (square with up arrow).",
@@ -155,19 +200,23 @@
       etaUnit: "s",
       unitKB: "KB",
       unitMB: "MB",
-      quotaTooltip: "Downloads left today: {rem} of {lim}",
+      timeJustNow: "just now",
+      timeMinAgo: "{n}m ago",
+      timeHourAgo: "{n}h ago",
+      timeYesterday: "yesterday",
+      timeDaysAgo: "{n}d ago",
       toastCopiedLink: "Link copied!",
       toastCopiedApp: "ClipVault link copied — share it with friends!",
       toastCopiedShortcut: "iOS Shortcuts URL prefix copied!",
-      toastClipboardEmpty: "Clipboard is empty or blocked — paste the link manually.",
+      toastClipboardEmpty: "Clipboard is empty — paste the link manually.",
+      toastPasteFirst: "Paste a video link and we'll download it in 1080p right away.",
       toastSharedUrlDetected: "Shared link received — finding video...",
       toastDownloadStarted: "Download started!",
       toastPreparingAgain: "Preparing file again...",
       errInvalidUrl: "Please paste a valid http:// or https:// video link.",
       errNetwork: "Cannot reach the server. Check your internet connection and retry.",
       errTimeout: "Server took too long to respond. Please try again.",
-      errRateLimited: "Rate limit exceeded. Please try again in {sec}s.",
-      errDailyLimit: "Daily download quota reached for your IP. Please try again later.",
+      errRateLimited: "Too many requests. Please try again in {sec}s.",
       errServerBusy: "Server is busy with another download. Please try again in a few seconds.",
       errGeoBlocked: "This video is unavailable in the server's region or removed.",
       errBotCheck: "Platform temporarily requested verification (429/CAPTCHA). Please try again shortly.",
@@ -178,7 +227,6 @@
     },
   };
 
-  // Safe localStorage wrappers
   function safeGetStorage(key, fallback = null) {
     try {
       const val = window.localStorage.getItem(key);
@@ -192,7 +240,7 @@
     try {
       window.localStorage.setItem(key, value);
     } catch {
-      // Ignore storage quota / private mode errors
+      // Ignore private mode / quota errors
     }
   }
 
@@ -239,6 +287,44 @@
     }
   }
 
+  function makeSvgIcon(type) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("class", "ui-icon ui-icon-xs");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2.2");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+
+    if (type === "copy") {
+      const rect = document.createElementNS(ns, "rect");
+      rect.setAttribute("x", "9");
+      rect.setAttribute("y", "9");
+      rect.setAttribute("width", "13");
+      rect.setAttribute("height", "13");
+      rect.setAttribute("rx", "2");
+      const path = document.createElementNS(ns, "path");
+      path.setAttribute("d", "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1");
+      svg.append(rect, path);
+    } else {
+      const l1 = document.createElementNS(ns, "line");
+      l1.setAttribute("x1", "18");
+      l1.setAttribute("y1", "6");
+      l1.setAttribute("x2", "6");
+      l1.setAttribute("y2", "18");
+      const l2 = document.createElementNS(ns, "line");
+      l2.setAttribute("x1", "6");
+      l2.setAttribute("y1", "6");
+      l2.setAttribute("x2", "18");
+      l2.setAttribute("y2", "18");
+      svg.append(l1, l2);
+    }
+    return svg;
+  }
+
   // State
   const savedLang = safeGetStorage(STORAGE_KEYS.lang);
   const browserIsRu = (navigator.language || "ru").toLowerCase().startsWith("ru");
@@ -248,7 +334,6 @@
   const state = {
     lang: savedLang === "en" || savedLang === "ru" ? savedLang : (browserIsRu ? "ru" : "en"),
     theme: savedTheme === "light" || savedTheme === "dark" ? savedTheme : (prefersLight ? "light" : "dark"),
-    autoSearch: safeGetStorage(STORAGE_KEYS.autoSearch, "1") !== "0",
     activeTab: "download",
     extractData: null,
     selectedFormatId: null,
@@ -266,18 +351,17 @@
     pollTimer: null,
     toastTimer: null,
     history: [],
-    quota: null,
     lastFocusedBeforeModal: null,
   };
 
-  // DOM References
   const $ = (id) => document.getElementById(id);
   const dom = {
     themeColorMeta: $("themeColorMeta"),
     statusPill: $("statusPill"),
     statusText: $("statusText"),
     themeBtn: $("themeBtn"),
-    themeIcon: $("themeIcon"),
+    iconSun: $("iconSun"),
+    iconMoon: $("iconMoon"),
     langBtn: $("langBtn"),
     tabDownload: $("tabDownload"),
     tabHistory: $("tabHistory"),
@@ -293,16 +377,16 @@
     dismissInstallBtn: $("dismissInstallBtn"),
     urlInput: $("urlInput"),
     detectedPlatform: $("detectedPlatform"),
-    autoSearchToggle: $("autoSearchToggle"),
     clearBtn: $("clearBtn"),
     pasteBtn: $("pasteBtn"),
     extractBtn: $("extractBtn"),
     extractSpinner: $("extractSpinner"),
     extractBtnLabel: $("extractBtnLabel"),
     quickHdBtn: $("quickHdBtn"),
+    supportedLine: $("supportedLine"),
     errorBox: $("errorBox"),
-    errorTitle: $("errorTitle"),
     errorMsg: $("errorMsg"),
+    dismissErrorBtn: $("dismissErrorBtn"),
     retryBtn: $("retryBtn"),
     skeletonCard: $("skeletonCard"),
     previewCard: $("previewCard"),
@@ -311,7 +395,6 @@
     videoPlatform: $("videoPlatform"),
     videoTitle: $("videoTitle"),
     videoUploader: $("videoUploader"),
-    shareVideoLinkBtn: $("shareVideoLinkBtn"),
     formatsGrid: $("formatsGrid"),
     downloadBtn: $("downloadBtn"),
     downloadBtnLabel: $("downloadBtnLabel"),
@@ -322,9 +405,9 @@
     progressStats: $("progressStats"),
     cancelBtn: $("cancelBtn"),
     readyCard: $("readyCard"),
-    readyDesc: $("readyDesc"),
     saveFileLink: $("saveFileLink"),
     saveFileLabel: $("saveFileLabel"),
+    downloadAnotherBtn: $("downloadAnotherBtn"),
     iosSaveTip: $("iosSaveTip"),
     clearHistoryBtn: $("clearHistoryBtn"),
     historySearchInput: $("historySearchInput"),
@@ -333,6 +416,7 @@
     shareAppBtn: $("shareAppBtn"),
     howToInstallBtn: $("howToInstallBtn"),
     installModal: $("installModal"),
+    modalCloseX: $("modalCloseX"),
     shortcutTemplate: $("shortcutTemplate"),
     copyShortcutBtn: $("copyShortcutBtn"),
     closeModalBtn: $("closeModalBtn"),
@@ -353,9 +437,11 @@
 
   function applyTheme() {
     document.documentElement.setAttribute("data-theme", state.theme);
-    dom.themeIcon.textContent = state.theme === "dark" ? "☀️" : "🌙";
+    const isDark = state.theme === "dark";
+    dom.iconSun.classList.toggle("hidden", !isDark);
+    dom.iconMoon.classList.toggle("hidden", isDark);
     if (dom.themeColorMeta) {
-      dom.themeColorMeta.setAttribute("content", state.theme === "dark" ? "#070916" : "#f1f5f9");
+      dom.themeColorMeta.setAttribute("content", isDark ? "#070916" : "#f1f5f9");
     }
     safeSetStorage(STORAGE_KEYS.theme, state.theme);
   }
@@ -368,7 +454,6 @@
     document.querySelectorAll("[data-i18n]").forEach((el) => {
       const key = el.getAttribute("data-i18n");
       if (key === "step1" || key === "step2" || key === "step3") {
-        // Static trusted translation snippets only
         el.innerHTML = t(key);
       } else {
         el.textContent = t(key);
@@ -377,6 +462,14 @@
 
     document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
       el.setAttribute("placeholder", t(el.getAttribute("data-i18n-placeholder")));
+    });
+
+    document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+      el.setAttribute("aria-label", t(el.getAttribute("data-i18n-aria")));
+    });
+
+    document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+      el.setAttribute("title", t(el.getAttribute("data-i18n-title")));
     });
 
     if (dom.statusPill.classList.contains("online")) {
@@ -407,6 +500,13 @@
     }, 2800);
   }
 
+  function scrollIntoViewSmooth(el) {
+    if (!el || typeof el.scrollIntoView !== "function") return;
+    requestAnimationFrame(() => {
+      el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  }
+
   function switchTab(tabName) {
     state.activeTab = tabName === "history" ? "history" : "download";
     const isDownload = state.activeTab === "download";
@@ -427,7 +527,6 @@
     }
   }
 
-  // Formatting helpers
   function formatDuration(sec) {
     if (!Number.isFinite(sec) || sec <= 0) return "";
     const total = Math.floor(sec);
@@ -445,6 +544,19 @@
     return `~${Math.max(1, Math.round(bytes / 1024))} ${t("unitKB")}`;
   }
 
+  function formatRelativeTime(ts) {
+    if (!Number.isFinite(ts) || ts <= 0) return "";
+    const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (diffSec < 60) return t("timeJustNow");
+    const mins = Math.floor(diffSec / 60);
+    if (mins < 60) return t("timeMinAgo", { n: mins });
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return t("timeHourAgo", { n: hours });
+    const days = Math.floor(hours / 24);
+    if (days === 1) return t("timeYesterday");
+    return t("timeDaysAgo", { n: days });
+  }
+
   function localizeFormatLabel(fmt) {
     if (fmt.id === "best") return t("bestAvailableLabel");
     if (fmt.id === "audio_mp3") {
@@ -458,9 +570,6 @@
   function mapErrorMessage(errorCode, fallbackDetail, retryAfterSec) {
     const code = String(errorCode || "").toUpperCase();
     if (code === "RATE_LIMITED") {
-      if (fallbackDetail && /суточн|daily/i.test(fallbackDetail)) {
-        return t("errDailyLimit");
-      }
       return t("errRateLimited", { sec: retryAfterSec || 30 });
     }
     const map = {
@@ -507,7 +616,6 @@
     }
   }
 
-  // Health
   async function checkHealth() {
     try {
       const { res } = await fetchJson("/health", { method: "GET" }, 10000);
@@ -525,7 +633,6 @@
     }
   }
 
-  // Error UI
   function showError(message, failedAction = null) {
     dom.errorMsg.textContent = message;
     dom.errorBox.classList.remove("hidden");
@@ -550,7 +657,19 @@
     }
   }
 
-  // Extract Video
+  function resetToNewVideo() {
+    dom.urlInput.value = "";
+    updateInputMeta();
+    hideError();
+    cancelActiveJob(false);
+    state.extractData = null;
+    dom.previewCard.classList.add("hidden");
+    dom.readyCard.classList.add("hidden");
+    dom.supportedLine.classList.remove("hidden");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    dom.urlInput.focus();
+  }
+
   async function extractVideo(options = {}) {
     const { autoDownloadBest = false } = options;
     const raw = dom.urlInput.value.trim();
@@ -580,6 +699,7 @@
     dom.previewCard.classList.add("hidden");
     dom.progressCard.classList.add("hidden");
     dom.readyCard.classList.add("hidden");
+    dom.supportedLine.classList.add("hidden");
     dom.skeletonCard.classList.remove("hidden");
 
     try {
@@ -599,6 +719,7 @@
       if (!res.ok) {
         const retryAfter = Number(res.headers.get("Retry-After") || "0");
         const msg = mapErrorMessage(json?.error_code, json?.detail, retryAfter);
+        dom.supportedLine.classList.remove("hidden");
         showError(msg, () => extractVideo({ autoDownloadBest }));
         return null;
       }
@@ -614,6 +735,7 @@
       return json;
     } catch (err) {
       if (seq !== state.extractSeq) return null;
+      dom.supportedLine.classList.remove("hidden");
       if (err && err.name === "AbortError") {
         showError(t("errTimeout"), () => extractVideo({ autoDownloadBest }));
       } else {
@@ -721,7 +843,6 @@
     }
   }
 
-  // Download Flow
   async function startDownload() {
     if (!state.extractData || !state.selectedFormatId) return;
     hideError();
@@ -738,6 +859,7 @@
     dom.progressPct.textContent = "0%";
     dom.progressBar.value = 0;
     dom.progressStats.textContent = "";
+    scrollIntoViewSmooth(dom.progressCard);
 
     try {
       const { res, json } = await fetchJson(
@@ -851,6 +973,7 @@
     dom.saveFileLabel.textContent = t("saveToDevice");
     dom.iosSaveTip.classList.toggle("hidden", !isIOS);
     dom.readyCard.classList.remove("hidden");
+    scrollIntoViewSmooth(dom.readyCard);
   }
 
   function finishDownloadWithError(message) {
@@ -980,9 +1103,13 @@
       title.className = "history-title";
       title.textContent = item.title || item.url;
 
+      const subParts = [item.platform || "Video"];
+      const relTime = formatRelativeTime(item.ts);
+      if (relTime) subParts.push(relTime);
+
       const sub = document.createElement("div");
       sub.className = "history-sub";
-      sub.textContent = `${item.platform || "Video"} · ${item.url}`;
+      sub.textContent = subParts.join(" · ");
 
       meta.append(title, sub);
       btn.appendChild(meta);
@@ -994,14 +1121,23 @@
         extractVideo();
       });
 
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "history-action-btn";
+      copyBtn.setAttribute("aria-label", t("copyLinkAria"));
+      copyBtn.setAttribute("title", t("copyLinkAria"));
+      copyBtn.appendChild(makeSvgIcon("copy"));
+      copyBtn.addEventListener("click", () => copyToClipboard(item.url, t("toastCopiedLink")));
+
       const delBtn = document.createElement("button");
       delBtn.type = "button";
-      delBtn.className = "history-del-btn";
-      delBtn.setAttribute("aria-label", "Удалить");
-      delBtn.textContent = "✕";
+      delBtn.className = "history-action-btn history-del-btn";
+      delBtn.setAttribute("aria-label", t("deleteItemAria"));
+      delBtn.setAttribute("title", t("deleteItemAria"));
+      delBtn.appendChild(makeSvgIcon("close"));
       delBtn.addEventListener("click", () => removeHistoryItem(item.url));
 
-      row.append(btn, delBtn);
+      row.append(btn, copyBtn, delBtn);
       dom.historyList.appendChild(row);
     });
   }
@@ -1033,7 +1169,6 @@
     }
   }
 
-  // Incoming ?url= or Web Share Target (?text=...)
   function handleIncomingQueryParams() {
     const params = new URLSearchParams(window.location.search);
     const candidate = params.get("url") || params.get("text") || params.get("title");
@@ -1051,7 +1186,40 @@
     }
   }
 
-  // Event Listeners
+  async function handleQuickHdClick() {
+    let currentClean = extractFirstUrl(dom.urlInput.value);
+    if (!currentClean) {
+      // Smart UX: try reading clipboard first instead of showing a harsh red error
+      try {
+        const clipText = await navigator.clipboard.readText();
+        const clipUrl = extractFirstUrl(clipText);
+        if (clipUrl) {
+          dom.urlInput.value = clipUrl;
+          updateInputMeta();
+          currentClean = clipUrl;
+        }
+      } catch {
+        // Clipboard permission denied — fall through to gentle focus hint
+      }
+    }
+
+    if (!currentClean) {
+      hideError();
+      dom.urlInput.focus();
+      showToast(t("toastPasteFirst"));
+      return;
+    }
+
+    if (state.extractData && state.extractData.url === currentClean) {
+      state.selectedFormatId = pickPreferredFormat(state.extractData.formats || []);
+      renderFormats();
+      updateDownloadCta();
+      startDownload();
+    } else {
+      extractVideo({ autoDownloadBest: true });
+    }
+  }
+
   function bindEvents() {
     dom.themeBtn.addEventListener("click", () => {
       state.theme = state.theme === "dark" ? "light" : "dark";
@@ -1061,12 +1229,6 @@
     dom.langBtn.addEventListener("click", () => {
       state.lang = state.lang === "ru" ? "en" : "ru";
       applyLanguage();
-    });
-
-    dom.autoSearchToggle.checked = state.autoSearch;
-    dom.autoSearchToggle.addEventListener("change", () => {
-      state.autoSearch = dom.autoSearchToggle.checked;
-      safeSetStorage(STORAGE_KEYS.autoSearch, state.autoSearch ? "1" : "0");
     });
 
     dom.tabDownload.addEventListener("click", () => switchTab("download"));
@@ -1084,13 +1246,16 @@
 
     dom.urlInput.addEventListener("input", () => {
       updateInputMeta();
-      if (!dom.urlInput.value.trim()) hideError();
+      if (!dom.urlInput.value.trim()) {
+        hideError();
+        if (!state.extractData) dom.supportedLine.classList.remove("hidden");
+      }
     });
 
     dom.urlInput.addEventListener("paste", (e) => {
       const pasted = e.clipboardData?.getData("text") || "";
       const found = extractFirstUrl(pasted);
-      if (found && state.autoSearch && !state.isExtracting) {
+      if (found && !state.isExtracting) {
         e.preventDefault();
         dom.urlInput.value = found;
         updateInputMeta();
@@ -1105,16 +1270,8 @@
       }
     });
 
-    dom.clearBtn.addEventListener("click", () => {
-      dom.urlInput.value = "";
-      updateInputMeta();
-      hideError();
-      cancelActiveJob(false);
-      state.extractData = null;
-      dom.previewCard.classList.add("hidden");
-      dom.readyCard.classList.add("hidden");
-      dom.urlInput.focus();
-    });
+    dom.clearBtn.addEventListener("click", resetToNewVideo);
+    dom.downloadAnotherBtn.addEventListener("click", resetToNewVideo);
 
     dom.pasteBtn.addEventListener("click", async () => {
       try {
@@ -1123,9 +1280,7 @@
         if (found) {
           dom.urlInput.value = found;
           updateInputMeta();
-          if (state.autoSearch) {
-            extractVideo();
-          }
+          extractVideo();
         } else if (text && text.trim()) {
           dom.urlInput.value = text.trim();
           updateInputMeta();
@@ -1139,19 +1294,9 @@
     });
 
     dom.extractBtn.addEventListener("click", () => extractVideo());
+    dom.quickHdBtn.addEventListener("click", handleQuickHdClick);
 
-    dom.quickHdBtn.addEventListener("click", () => {
-      const currentClean = extractFirstUrl(dom.urlInput.value);
-      if (state.extractData && currentClean && state.extractData.url === currentClean) {
-        state.selectedFormatId = pickPreferredFormat(state.extractData.formats || []);
-        renderFormats();
-        updateDownloadCta();
-        startDownload();
-      } else {
-        extractVideo({ autoDownloadBest: true });
-      }
-    });
-
+    dom.dismissErrorBtn.addEventListener("click", hideError);
     dom.retryBtn.addEventListener("click", () => {
       if (typeof state.lastFailedAction === "function") {
         state.lastFailedAction();
@@ -1173,12 +1318,6 @@
         dom.saveFileLabel.textContent = t("downloadAgain");
       }
       showToast(t("toastDownloadStarted"));
-    });
-
-    dom.shareVideoLinkBtn.addEventListener("click", () => {
-      if (!state.extractData?.url) return;
-      const appLink = `${window.location.origin}/?url=${encodeURIComponent(state.extractData.url)}`;
-      copyToClipboard(appLink, t("toastCopiedLink"));
     });
 
     dom.videoThumb.addEventListener("error", () => {
@@ -1231,6 +1370,7 @@
       copyToClipboard(`${window.location.origin}/?url=`, t("toastCopiedShortcut"));
     });
 
+    dom.modalCloseX.addEventListener("click", closeInstallModal);
     dom.closeModalBtn.addEventListener("click", closeInstallModal);
     dom.installModal.addEventListener("click", (e) => {
       if (e.target === dom.installModal) closeInstallModal();

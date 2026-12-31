@@ -7,7 +7,7 @@
   <meta name="description" content="Бесплатное веб-приложение для быстрого скачивания видео и MP3 с TikTok, YouTube, Instagram, X, VK и 1000+ сайтов на iPhone, Android и ПК без регистрации." />
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="https://clipvault-go.duckdns.org/" />
-  <meta name="theme-color" content="#080a18" id="themeColorMeta" />
+  <meta name="theme-color" content="#070916" id="themeColorMeta" />
   <meta name="color-scheme" content="dark light" />
 
   <!-- Open Graph & Social Previews -->
@@ -51,7 +51,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="stylesheet" href="/styles.css?v=5" />
+  <link rel="stylesheet" href="/styles.css?v=6" />
 </head>
 <body>
   <div class="bg-ambient" aria-hidden="true"></div>
@@ -60,7 +60,7 @@
     <!-- Header -->
     <header class="header">
       <div class="brand">
-        <img src="/icon-192.png" alt="ClipVault" class="brand-icon" width="44" height="44" />
+        <img src="/icon-192.png" alt="ClipVault" class="brand-icon" width="42" height="42" />
         <div class="brand-text">
           <h1>ClipVault</h1>
           <p data-i18n="tagline">Быстрое скачивание видео</p>
@@ -68,27 +68,42 @@
       </div>
 
       <div class="header-actions">
-        <div id="statusPill" class="status-pill" title="Server status" aria-live="polite">
+        <div id="statusPill" class="status-pill" data-i18n-title="statusTitle" aria-live="polite">
           <span class="status-dot"></span>
-          <span id="statusText" data-i18n="statusChecking">Проверка...</span>
+          <span id="statusText" class="status-text" data-i18n="statusChecking">Проверка...</span>
         </div>
 
-        <button id="themeBtn" class="icon-pill-btn" type="button" aria-label="Сменить тему" title="Сменить тему">
-          <span id="themeIcon" aria-hidden="true">☀️</span>
+        <button id="themeBtn" class="icon-pill-btn" type="button" data-i18n-aria="toggleTheme" data-i18n-title="toggleTheme">
+          <!-- Sun icon (shown in dark mode to switch to light) -->
+          <svg id="iconSun" class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <!-- Moon icon (shown in light mode to switch to dark) -->
+          <svg id="iconMoon" class="ui-icon hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
         </button>
 
-        <button id="langBtn" class="lang-btn" type="button" aria-label="Switch language">EN</button>
+        <button id="langBtn" class="lang-btn" type="button" data-i18n-aria="switchLanguage">EN</button>
       </div>
     </header>
 
     <!-- Desktop / Tablet Segmented Nav -->
-    <nav class="nav-tabs" role="tablist" aria-label="Навигация">
+    <nav class="nav-tabs" role="tablist" data-i18n-aria="navigationLabel">
       <button id="tabDownload" class="nav-tab active" type="button" role="tab" aria-selected="true" aria-controls="panelDownload">
-        <span class="nav-icon" aria-hidden="true">⬇</span>
+        <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="7 10 12 15 17 10"></polyline>
+          <line x1="12" y1="15" x2="12" y2="3"></line>
+        </svg>
         <span data-i18n="navDownload">Скачать</span>
       </button>
       <button id="tabHistory" class="nav-tab" type="button" role="tab" aria-selected="false" aria-controls="panelHistory">
-        <span class="nav-icon" aria-hidden="true">🕘</span>
+        <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"></circle>
+          <polyline points="12 7 12 12 15 14"></polyline>
+        </svg>
         <span data-i18n="navHistory">История</span>
         <span id="historyBadge" class="nav-badge hidden">0</span>
       </button>
@@ -96,41 +111,28 @@
 
     <!-- Main Download Panel -->
     <main id="panelDownload" class="tab-panel" role="tabpanel" aria-labelledby="tabDownload">
-      <!-- Install Banner -->
-      <section id="installBanner" class="install-banner hidden" aria-label="Установить приложение">
+      <!-- Install Banner (iOS / Android beforeinstallprompt) -->
+      <section id="installBanner" class="install-banner hidden" data-i18n-aria="installBannerAria">
         <div class="install-banner-text">
           <strong data-i18n="installTitle">Установите ClipVault как приложение</strong>
-          <span id="installBannerDesc" data-i18n="installDesc">Работает на главном экране iPhone и Android без App Store</span>
+          <span data-i18n="installDesc">Работает с главного экрана iPhone и Android без App Store</span>
         </div>
         <div class="install-banner-actions">
           <button id="installBtn" class="btn-chip-primary" type="button" data-i18n="installCta">Установить</button>
-          <button id="dismissInstallBtn" class="btn-chip-ghost" type="button" aria-label="Закрыть">✕</button>
+          <button id="dismissInstallBtn" class="btn-chip-ghost" type="button" data-i18n-aria="closeLabel">
+            <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
         </div>
       </section>
 
-      <!-- Supported Platforms -->
-      <div class="platforms-wrap" aria-label="Поддерживаемые платформы">
-        <span class="platform-pill">TikTok</span>
-        <span class="platform-pill">YouTube</span>
-        <span class="platform-pill">Instagram</span>
-        <span class="platform-pill">X / Twitter</span>
-        <span class="platform-pill">VK</span>
-        <span class="platform-pill">Reddit</span>
-        <span class="platform-pill">Vimeo</span>
-        <span class="platform-pill" data-i18n="moreSites">+1000 сайтов</span>
-      </div>
-
       <!-- URL Input Card -->
-      <section class="card">
+      <section class="card input-card">
         <div class="input-label-row">
           <label for="urlInput" class="input-label" data-i18n="inputLabel">Ссылка на видео</label>
-          <div class="input-meta-right">
-            <span id="detectedPlatform" class="platform-detected hidden"></span>
-            <label class="auto-toggle" title="Авто-поиск при вставке">
-              <input id="autoSearchToggle" type="checkbox" checked />
-              <span data-i18n="autoSearch">Авто-поиск</span>
-            </label>
-          </div>
+          <span id="detectedPlatform" class="platform-detected hidden"></span>
         </div>
 
         <div class="input-group">
@@ -143,10 +145,15 @@
             autocorrect="off"
             autocapitalize="off"
             spellcheck="false"
-            placeholder="https://youtube.com/... или tiktok.com/..."
+            placeholder="Вставьте ссылку на видео..."
             data-i18n-placeholder="inputPlaceholder"
           />
-          <button id="clearBtn" class="btn-inline btn-clear hidden" type="button" aria-label="Очистить">✕</button>
+          <button id="clearBtn" class="btn-inline btn-clear hidden" type="button" data-i18n-aria="clearLabel">
+            <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
           <button id="pasteBtn" class="btn-inline btn-paste" type="button" data-i18n="paste">Вставить</button>
         </div>
 
@@ -155,21 +162,35 @@
             <span class="btn-spinner hidden" id="extractSpinner" aria-hidden="true"></span>
             <span id="extractBtnLabel" data-i18n="findVideo">Найти видео</span>
           </button>
-          <button id="quickHdBtn" class="btn-quick-hd" type="button" title="Скачать сразу в лучшем качестве (до 1080p)">
-            <span aria-hidden="true">⚡</span>
+          <button id="quickHdBtn" class="btn-quick-hd" type="button" data-i18n-title="quickHdTitle">
+            <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+            </svg>
             <span data-i18n="quickHd">1080p</span>
           </button>
         </div>
+
+        <p id="supportedLine" class="supported-line" data-i18n="supportedLine">
+          TikTok · YouTube · Instagram · X · VK · Reddit · Vimeo · +1000 сайтов
+        </p>
       </section>
 
-      <!-- Error Banner -->
+      <!-- Dismissible Error Banner -->
       <section id="errorBox" class="error-box hidden" role="alert">
-        <div class="error-title" id="errorTitle" data-i18n="errorHeading">Ошибка</div>
+        <div class="error-head">
+          <div class="error-title" id="errorTitle" data-i18n="errorHeading">Ошибка</div>
+          <button id="dismissErrorBtn" class="error-close-btn" type="button" data-i18n-aria="closeLabel">
+            <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
         <div class="error-msg" id="errorMsg"></div>
         <button id="retryBtn" class="btn-retry hidden" type="button" data-i18n="retry">Повторить</button>
       </section>
 
-      <!-- Shimmering Skeleton Card (while extracting) -->
+      <!-- Shimmering Skeleton Card -->
       <section id="skeletonCard" class="card skeleton-card hidden" aria-hidden="true">
         <div class="video-head">
           <div class="skeleton-box skeleton-thumb"></div>
@@ -179,7 +200,6 @@
             <div class="skeleton-box skeleton-line-md"></div>
           </div>
         </div>
-        <div class="skeleton-box skeleton-line-sm"></div>
         <div class="formats-grid">
           <div class="skeleton-box skeleton-fmt"></div>
           <div class="skeleton-box skeleton-fmt"></div>
@@ -189,7 +209,7 @@
         <div class="skeleton-box skeleton-btn"></div>
       </section>
 
-      <!-- Preview + Format Selection Card -->
+      <!-- Compact Preview + Format Selection Card -->
       <section id="previewCard" class="card preview-card hidden">
         <div class="video-head">
           <div class="thumb-wrap">
@@ -205,11 +225,15 @@
 
         <div class="section-heading-row">
           <span class="section-title" data-i18n="chooseQuality">Выберите качество</span>
-          <button id="shareVideoLinkBtn" class="btn-text-subtle" type="button" data-i18n="copyDirectAppLink">Ссылка ClipVault</button>
         </div>
-        <div id="formatsGrid" class="formats-grid" role="radiogroup" aria-label="Качество видео"></div>
+        <div id="formatsGrid" class="formats-grid" role="radiogroup" data-i18n-aria="videoQualityAria"></div>
 
         <button id="downloadBtn" class="btn-primary" type="button">
+          <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
           <span id="downloadBtnLabel" data-i18n="download">Скачать</span>
         </button>
       </section>
@@ -230,18 +254,55 @@
       <!-- Ready to Save Card -->
       <section id="readyCard" class="card ready-card hidden" aria-live="polite">
         <div class="ready-head">
-          <span class="ready-check" aria-hidden="true">✓</span>
-          <div class="ready-title" data-i18n="fileReadyTitle">Готово к сохранению!</div>
+          <span class="ready-check" aria-hidden="true">
+            <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+          </span>
+          <h3 class="ready-title" data-i18n="fileReadyTitle">Готово к сохранению!</h3>
         </div>
         <div id="readyDesc" class="ready-desc" data-i18n="fileReadyDesc">
-          Нажмите кнопку ниже, чтобы сохранить файл на телефон.
+          Нажмите кнопку ниже, чтобы сохранить файл на устройство.
         </div>
         <a id="saveFileLink" class="btn-save" href="#" download>
+          <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
           <span id="saveFileLabel" data-i18n="saveToDevice">Сохранить на устройство</span>
         </a>
+        <button id="downloadAnotherBtn" class="btn-secondary-reset" type="button" data-i18n="downloadAnother">
+          Скачать другое видео
+        </button>
         <div id="iosSaveTip" class="ios-save-tip hidden" data-i18n="iosSaveTip">
           На iPhone файл сохранится в «Файлы → Загрузки». Откройте его там → Поделиться → «Сохранить видео» для переноса в Фото.
         </div>
+      </section>
+
+      <!-- Compact FAQ Accordion (User Help + SEO) -->
+      <section class="faq-section" data-i18n-aria="faqAria">
+        <h2 class="faq-heading" data-i18n="faqTitle">Частые вопросы</h2>
+
+        <details class="faq-item">
+          <summary data-i18n="faqQ1">Как сохранить видео в «Фото» на iPhone?</summary>
+          <p data-i18n="faqA1">После нажатия «Сохранить на устройство» Safari скачает файл в приложение «Файлы» (папка «Загрузки»). Откройте видео там, нажмите «Поделиться» и выберите «Сохранить видео» — оно сразу появится в галерее «Фото».</p>
+        </details>
+
+        <details class="faq-item">
+          <summary data-i18n="faqQ2">Какие сайты и форматы поддерживаются?</summary>
+          <p data-i18n="faqA2">Поддерживаются TikTok, YouTube, Instagram Reels, X (Twitter), VK, Reddit, Vimeo, Twitch и более 1000 других платформ. Видео автоматически собирается в MP4 (H.264 + AAC), полностью совместимый с iOS и Android, также доступно извлечение аудио в MP3.</p>
+        </details>
+
+        <details class="faq-item">
+          <summary data-i18n="faqQ3">Как установить ClipVault на экран «Домой»?</summary>
+          <p data-i18n="faqA3">На iPhone откройте сайт в Safari → нажмите «Поделиться» → «На экран «Домой»». На Android нажмите «Установить» в браузере Chrome — после этого ClipVault появится и в системном меню «Поделиться».</p>
+        </details>
+
+        <details class="faq-item">
+          <summary data-i18n="faqQ4">Хранятся ли мои видео или история на сервере?</summary>
+          <p data-i18n="faqA4">Нет. Каждый скачанный файл привязан к защищённому одноразовому токену и автоматически удаляется с сервера сразу после передачи на устройство. История ссылок хранится только локально в вашем браузере.</p>
+        </details>
       </section>
     </main>
 
@@ -266,7 +327,12 @@
 
         <div id="historyList" class="history-list"></div>
         <div id="historyEmpty" class="history-empty hidden">
-          <div class="history-empty-icon" aria-hidden="true">🎬</div>
+          <div class="history-empty-icon" aria-hidden="true">
+            <svg class="ui-icon ui-icon-xl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="4" width="20" height="16" rx="3"></rect>
+              <polygon points="10 9 15 12 10 15 10 9"></polygon>
+            </svg>
+          </div>
           <div class="history-empty-title" data-i18n="historyEmptyTitle">Пока пусто</div>
           <div class="history-empty-desc" data-i18n="historyEmptyDesc">
             Ссылки, которые вы найдёте, автоматически сохранятся здесь на вашем устройстве.
@@ -279,27 +345,37 @@
     <footer class="footer">
       <div class="footer-actions">
         <button id="shareAppBtn" class="btn-footer" type="button" data-i18n="shareWithFriends">Поделиться с друзьями</button>
-        <button id="howToInstallBtn" class="btn-footer" type="button" data-i18n="howToInstall">Установка и Shortcuts</button>
+        <button id="howToInstallBtn" class="btn-footer footer-install-desktop" type="button" data-i18n="howToInstall">Установка и Shortcuts</button>
       </div>
       <div class="footer-note" data-i18n="footerNote">
-        Без регистрации и рекламы · Безопасные токены загрузки · Файлы удаляются сразу после передачи
+        Без регистрации и рекламы · Файлы удаляются сразу после передачи
       </div>
     </footer>
   </div>
 
   <!-- Mobile Bottom Navigation Bar -->
-  <nav class="mobile-bottom-nav" aria-label="Нижняя навигация">
+  <nav class="mobile-bottom-nav" data-i18n-aria="mobileNavAria">
     <button id="mobileTabDownload" class="mobile-nav-btn active" type="button">
-      <span class="mobile-nav-icon" aria-hidden="true">⬇</span>
+      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+        <polyline points="7 10 12 15 17 10"></polyline>
+        <line x1="12" y1="15" x2="12" y2="3"></line>
+      </svg>
       <span class="mobile-nav-label" data-i18n="navDownload">Скачать</span>
     </button>
     <button id="mobileTabHistory" class="mobile-nav-btn" type="button">
-      <span class="mobile-nav-icon" aria-hidden="true">🕘</span>
+      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9"></circle>
+        <polyline points="12 7 12 12 15 14"></polyline>
+      </svg>
       <span class="mobile-nav-label" data-i18n="navHistory">История</span>
       <span id="mobileHistoryBadge" class="mobile-nav-badge hidden">0</span>
     </button>
     <button id="mobileInstallQuick" class="mobile-nav-btn" type="button">
-      <span class="mobile-nav-icon" aria-hidden="true">📲</span>
+      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>
+        <line x1="12" y1="18" x2="12.01" y2="18"></line>
+      </svg>
       <span class="mobile-nav-label" data-i18n="navInstall">На экран</span>
     </button>
   </nav>
@@ -307,7 +383,15 @@
   <!-- Install & Shortcuts Guide Modal -->
   <div id="installModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal">
-      <h3 id="modalTitle" data-i18n="modalTitle">Как установить ClipVault</h3>
+      <div class="modal-header">
+        <h3 id="modalTitle" data-i18n="modalTitle">Как установить ClipVault</h3>
+        <button id="modalCloseX" class="modal-x-btn" type="button" data-i18n-aria="closeLabel">
+          <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
 
       <div class="modal-section-label" data-i18n="modalIosHeader">iPhone / iPad (Safari)</div>
       <ol class="steps">
@@ -327,11 +411,11 @@
 
       <div class="modal-section-label" data-i18n="modalShortcutsHeader">Быстрый шаринг (Android и iOS Shortcuts)</div>
       <p class="modal-hint" data-i18n="modalShortcutsDesc">
-        На Android после установки PWA ClipVault сразу появится в системном меню «Поделиться». На iPhone можно создать команду в «Быстрых командах» (Shortcuts): «Открыть URL» с адресом ниже:
+        На Android после установки PWA ClipVault сразу появится в системном меню «Поделиться». На iPhone можно создать команду в «Быстрых командах» (Shortcuts) — действие «Открыть URL» с адресом:
       </p>
-      <div class="shortcut-copy-row">
+      <div class="shortcut-box">
         <code id="shortcutTemplate" class="shortcut-code">https://clipvault-go.duckdns.org/?url=</code>
-        <button id="copyShortcutBtn" class="btn-chip-primary" type="button" data-i18n="copy">Копировать</button>
+        <button id="copyShortcutBtn" class="btn-chip-primary shortcut-copy-btn" type="button" data-i18n="copy">Копировать</button>
       </div>
 
       <button id="closeModalBtn" class="btn-primary modal-close-btn" type="button" data-i18n="gotIt">Понятно</button>
@@ -341,6 +425,6 @@
   <!-- Toast -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="/app.js?v=5" defer></script>
+  <script src="/app.js?v=6" defer></script>
 </body>
 </html>
