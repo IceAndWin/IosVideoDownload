@@ -124,6 +124,29 @@ def _resolve_and_validate_host(hostname: str, port: int) -> None:
         _check_ip_allowed(ip_obj)
 
 
+def validate_strict_url_sync(raw_url: str) -> str:
+    """Synchronous strict URL + SSRF validation for worker-thread callers."""
+    url = raw_url.strip()
+    if not url or any(ch.isspace() for ch in url):
+        raise UrlValidationError("Некорректный формат ссылки.")
+    parsed = urlsplit(url)
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https"):
+        raise UrlValidationError("Разрешены только ссылки http:// и https://.")
+    if parsed.username or parsed.password:
+        raise UrlValidationError("Ссылки с встроенными учётными данными не поддерживаются.")
+    hostname = parsed.hostname
+    if not hostname:
+        raise UrlValidationError("Некорректный формат ссылки: отсутствует домен.")
+    _validate_hostname_syntax(hostname)
+    try:
+        port = parsed.port or (443 if scheme == "https" else 80)
+    except ValueError as exc:
+        raise UrlValidationError("Некорректный порт в ссылке.") from exc
+    _resolve_and_validate_host(hostname, port)
+    return url
+
+
 async def validate_strict_url(raw_url: str) -> str:
     """SSRF-validate an exact URL (such as a redirect Location or CDN stream URL) without substring extraction."""
     url = raw_url.strip()
@@ -194,6 +217,19 @@ async def resolve_safe_redirects(
                 raise UrlValidationError("Слишком много перенаправлений в ссылке.")
 
             next_url = urljoin(current_url, location)
+            # Do not let TikTok regional geo-block redirects (e.g. /in/about in ap-south-1)
+            # overwrite a valid TikTok video URL before the TikTok extractor/fallback runs.
+            cur_host = (urlsplit(current_url).hostname or "").lower()
+            next_parts = urlsplit(next_url)
+            next_host = (next_parts.hostname or "").lower()
+            next_path = next_parts.path.lower().rstrip("/")
+            if (
+                (cur_host == "tiktok.com" or cur_host.endswith(".tiktok.com"))
+                and (next_host == "tiktok.com" or next_host.endswith(".tiktok.com"))
+                and next_path in {"", "/in/about", "/about", "/notfound"}
+            ):
+                return current_url
+
             current_url = await validate_strict_url(next_url)
 
     raise UrlValidationError("Слишком много перенаправлений в ссылке.")

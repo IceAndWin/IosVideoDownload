@@ -23,13 +23,19 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
+import httpx
 import yt_dlp
 
 from app.config import Settings, get_settings, is_ffmpeg_available, is_ffprobe_available
 from app.schemas import ExtractResponse, PlatformId, VideoFormat
-from app.security import UrlValidationError, validate_safe_url, validate_strict_url
+from app.security import (
+    UrlValidationError,
+    validate_safe_url,
+    validate_strict_url,
+    validate_strict_url_sync,
+)
 
 ALLOWED_FORMAT_IDS = frozenset({"best_1080", "best_720", "best_480", "best", "audio_mp3"})
 
@@ -626,6 +632,198 @@ def _update_best_ytdlp_error(
     return current_best
 
 
+_TIKWM_API_URL = "https://www.tikwm.com/api/"
+
+
+def _safe_tikwm_media_url(raw: Any) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    candidate = raw.strip()
+    if not candidate:
+        return None
+    if candidate.startswith("/"):
+        candidate = urljoin("https://www.tikwm.com", candidate)
+    try:
+        return validate_strict_url_sync(candidate)
+    except UrlValidationError:
+        return None
+
+
+def _extract_tiktok_via_tikwm(url: str) -> dict[str, Any] | None:
+    """Fallback TikTok metadata/stream extractor when regional EC2 IPs are geo-blocked."""
+    try:
+        with httpx.Client(timeout=15.0, follow_redirects=True) as client:
+            resp = client.post(
+                _TIKWM_API_URL,
+                data={"url": url, "hd": "1"},
+                headers={"User-Agent": "Mozilla/5.0 (compatible; ClipVault/1.0)"},
+            )
+            if resp.status_code != 200:
+                return None
+            payload = resp.json()
+    except Exception as exc:
+        _YTDLP_LOG.warning("tikwm fallback failed: %s", exc)
+        return None
+
+    if not isinstance(payload, dict) or payload.get("code") != 0:
+        return None
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        return None
+
+    hd_url = _safe_tikwm_media_url(data.get("hdplay"))
+    sd_url = _safe_tikwm_media_url(data.get("play"))
+    music_url = _safe_tikwm_media_url(data.get("music"))
+    if not (hd_url or sd_url or music_url):
+        return None
+
+    formats: list[dict[str, Any]] = []
+    if hd_url:
+        formats.append(
+            {
+                "format_id": "tikwm_hd",
+                "url": hd_url,
+                "ext": "mp4",
+                "protocol": "https",
+                "vcodec": "h264",
+                "acodec": "aac",
+                "width": 1080,
+                "height": 1920,
+                "filesize": data.get("hd_size") or None,
+            }
+        )
+    if sd_url and sd_url != hd_url:
+        formats.append(
+            {
+                "format_id": "tikwm_sd",
+                "url": sd_url,
+                "ext": "mp4",
+                "protocol": "https",
+                "vcodec": "h264",
+                "acodec": "aac",
+                "width": 720,
+                "height": 1280,
+                "filesize": data.get("size") or None,
+            }
+        )
+    if music_url:
+        formats.append(
+            {
+                "format_id": "tikwm_audio",
+                "url": music_url,
+                "ext": "mp3",
+                "protocol": "https",
+                "vcodec": "none",
+                "acodec": "mp3",
+            }
+        )
+
+    author = data.get("author") if isinstance(data.get("author"), dict) else {}
+    uploader = author.get("nickname") or author.get("unique_id")
+    raw_thumb = data.get("origin_cover") or data.get("cover")
+    thumb_url = _sanitize_thumbnail_url(
+        urljoin("https://www.tikwm.com", raw_thumb)
+        if isinstance(raw_thumb, str) and raw_thumb.startswith("/")
+        else raw_thumb
+    )
+
+    return {
+        "id": str(data.get("id") or uuid.uuid4().hex[:12]),
+        "title": str(data.get("title") or "TikTok Video").strip() or "TikTok Video",
+        "uploader": str(uploader).strip() if uploader else None,
+        "duration": data.get("duration"),
+        "thumbnail": thumb_url,
+        "webpage_url": url,
+        "extractor_key": "TikTok",
+        "_source": "tikwm",
+        "formats": formats,
+    }
+
+
+def _download_tiktok_via_tikwm(
+    url: str,
+    format_id: str,
+    temp_dir: Path,
+    settings: Settings,
+    progress_callback: ProgressCallback | None = None,
+    cancel_event: threading.Event | None = None,
+) -> dict[str, Any] | None:
+    """Download TikTok MP4/MP3 stream resolved via tikwm into temp_dir with SSRF & size checks."""
+    cached = _get_cached_extract_info(url)
+    info = cached if (cached and cached.get("_source") == "tikwm") else _extract_tiktok_via_tikwm(url)
+    if not info:
+        return None
+
+    _check_duration(info, settings)
+    formats = info.get("formats") or []
+    target_fmt: dict[str, Any] | None = None
+    if format_id == "audio_mp3":
+        target_fmt = next((f for f in formats if f.get("format_id") == "tikwm_audio"), None)
+        if target_fmt is None:
+            target_fmt = next((f for f in formats if f.get("url")), None)
+    elif format_id in {"best_480", "best_720"}:
+        target_fmt = next((f for f in formats if f.get("format_id") == "tikwm_sd"), None) or next(
+            (f for f in formats if f.get("format_id") == "tikwm_hd"), None
+        )
+    else:
+        target_fmt = next((f for f in formats if f.get("format_id") == "tikwm_hd"), None) or next(
+            (f for f in formats if f.get("format_id") == "tikwm_sd"), None
+        )
+
+    if not target_fmt or not isinstance(target_fmt.get("url"), str):
+        return None
+
+    stream_url = validate_strict_url_sync(target_fmt["url"])
+    ext = "mp3" if target_fmt.get("ext") == "mp3" else "mp4"
+    out_path = temp_dir / f"{info.get('id', 'tiktok')}.{ext}"
+
+    with httpx.Client(timeout=30.0, follow_redirects=False) as client:
+        current_url = stream_url
+        for hop in range(6):
+            if cancel_event is not None and cancel_event.is_set():
+                raise DownloadCancelledError("Download cancelled.")
+            with client.stream(
+                "GET",
+                current_url,
+                headers={"User-Agent": "Mozilla/5.0 (compatible; ClipVault/1.0)"},
+            ) as resp:
+                if resp.status_code in {301, 302, 303, 307, 308}:
+                    loc = resp.headers.get("location")
+                    if not loc or hop >= 5:
+                        return None
+                    current_url = validate_strict_url_sync(urljoin(current_url, loc))
+                    continue
+                if resp.status_code != 200:
+                    return None
+
+                total_bytes = int(resp.headers.get("content-length") or 0)
+                if total_bytes > settings.max_filesize_bytes:
+                    raise MediaError(
+                        "DOWNLOAD_FAILED",
+                        f"Размер файла превышает допустимый лимит ({settings.max_filesize_mb} МБ).",
+                        status_code=400,
+                    )
+
+                received = 0
+                with out_path.open("wb") as fh:
+                    for chunk in resp.iter_bytes(chunk_size=65536):
+                        if cancel_event is not None and cancel_event.is_set():
+                            raise DownloadCancelledError("Download cancelled.")
+                        received += len(chunk)
+                        if received > settings.max_filesize_bytes:
+                            raise MediaError(
+                                "DOWNLOAD_FAILED",
+                                f"Размер файла превышает допустимый лимит ({settings.max_filesize_mb} МБ).",
+                                status_code=400,
+                            )
+                        fh.write(chunk)
+                        if progress_callback is not None and total_bytes > 0:
+                            pct = round(min(99.0, (received / total_bytes) * 100.0), 1)
+                            progress_callback("downloading", pct, None, None)
+                return info
+    return None
+
+
 def _run_ytdlp_extract(url: str, settings: Settings) -> dict[str, Any]:
     """Synchronously extract video info with YouTube client profile fallbacks."""
     platform_id, platform_name = detect_platform(url)
@@ -701,6 +899,11 @@ def _run_ytdlp_extract(url: str, settings: Settings) -> dict[str, Any]:
                         status_code=429,
                     ) from exc
                 best_error = _update_best_ytdlp_error(exc, is_download=False, current_best=best_error)
+
+    if platform_id == "tiktok":
+        tikwm_info = _extract_tiktok_via_tikwm(url)
+        if tikwm_info is not None:
+            return tikwm_info
 
     assert best_error is not None
     raise best_error[0] from best_error[1]
@@ -1354,48 +1557,72 @@ def _run_ytdlp_download(
     best_error: tuple[MediaError, Exception] | None = None
     extracted_info: dict[str, Any] | None = None
 
-    with _cookies_file_context(settings.ytdlp_cookies_b64, settings.tmp_base_dir) as cookie_file:
-        profiles = _select_client_profiles(platform_id, bool(cookie_file))
-        for attempt_idx, (profile, use_cookies) in enumerate(profiles):
-            if cancel_event is not None and cancel_event.is_set():
-                raise DownloadCancelledError("Download cancelled.")
-            if attempt_idx > 0:
-                _clear_directory_contents(temp_dir)
-            ytdlp_logger = _YtDlpLogger()
-            opts = _build_download_opts(
-                temp_dir,
+    if platform_id == "tiktok":
+        cached_tiktok = _get_cached_extract_info(url)
+        if cached_tiktok is not None and cached_tiktok.get("_source") == "tikwm":
+            extracted_info = _download_tiktok_via_tikwm(
+                url,
                 format_id,
+                temp_dir,
                 settings,
-                cookie_file if use_cookies else None,
-                profile,
                 progress_callback=progress_callback,
                 cancel_event=cancel_event,
-                use_proxy=(platform_id == "youtube"),
-                ytdlp_logger=ytdlp_logger,
             )
-            try:
-                with yt_dlp.YoutubeDL(opts) as ydl:
-                    extracted_info = ydl.extract_info(url, download=True)
-                    if not extracted_info:
+
+    if extracted_info is None:
+        with _cookies_file_context(settings.ytdlp_cookies_b64, settings.tmp_base_dir) as cookie_file:
+            profiles = _select_client_profiles(platform_id, bool(cookie_file))
+            for attempt_idx, (profile, use_cookies) in enumerate(profiles):
+                if cancel_event is not None and cancel_event.is_set():
+                    raise DownloadCancelledError("Download cancelled.")
+                if attempt_idx > 0:
+                    _clear_directory_contents(temp_dir)
+                ytdlp_logger = _YtDlpLogger()
+                opts = _build_download_opts(
+                    temp_dir,
+                    format_id,
+                    settings,
+                    cookie_file if use_cookies else None,
+                    profile,
+                    progress_callback=progress_callback,
+                    cancel_event=cancel_event,
+                    use_proxy=(platform_id == "youtube"),
+                    ytdlp_logger=ytdlp_logger,
+                )
+                try:
+                    with yt_dlp.YoutubeDL(opts) as ydl:
+                        extracted_info = ydl.extract_info(url, download=True)
+                        if not extracted_info:
+                            raise MediaError(
+                                "EXTRACTION_FAILED",
+                                "Не удалось получить данные о видео.",
+                                status_code=502,
+                            )
+                    break
+                except (MediaError, DownloadCancelledError):
+                    raise
+                except Exception as exc:
+                    if ytdlp_logger.saw_rate_limit:
                         raise MediaError(
-                            "EXTRACTION_FAILED",
-                            "Не удалось получить данные о видео.",
-                            status_code=502,
-                        )
-                break
-            except (MediaError, DownloadCancelledError):
-                raise
-            except Exception as exc:
-                if ytdlp_logger.saw_rate_limit:
-                    raise MediaError(
-                        "BOT_CHECK",
-                        f"{platform_name} временно ограничил запросы с IP сервера (429). Попробуйте через минуту.",
-                        status_code=429,
-                    ) from exc
-                best_error = _update_best_ytdlp_error(exc, is_download=True, current_best=best_error)
-        else:
-            assert best_error is not None
-            raise best_error[0] from best_error[1]
+                            "BOT_CHECK",
+                            f"{platform_name} временно ограничил запросы с IP сервера (429). Попробуйте через минуту.",
+                            status_code=429,
+                        ) from exc
+                    best_error = _update_best_ytdlp_error(exc, is_download=True, current_best=best_error)
+            else:
+                if platform_id == "tiktok":
+                    _clear_directory_contents(temp_dir)
+                    extracted_info = _download_tiktok_via_tikwm(
+                        url,
+                        format_id,
+                        temp_dir,
+                        settings,
+                        progress_callback=progress_callback,
+                        cancel_event=cancel_event,
+                    )
+                if extracted_info is None:
+                    assert best_error is not None
+                    raise best_error[0] from best_error[1]
 
     if cancel_event is not None and cancel_event.is_set():
         raise DownloadCancelledError("Download cancelled.")

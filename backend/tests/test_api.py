@@ -2513,3 +2513,63 @@ def test_job_owner_ip_isolation_and_signed_token_handoff(
         )
         assert handoff_get.status_code == 200
         assert handoff_get.content == media_bytes
+
+
+def test_tiktok_india_geoblock_redirect_preserved_and_tikwm_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _mock_public_dns(monkeypatch)
+
+    # 1. resolve_safe_redirects preserves TikTok video URL instead of rewriting to /in/about
+    async def fake_tiktok_geoblock_head(
+        self: httpx.AsyncClient, url: str, *args: Any, **kwargs: Any
+    ) -> httpx.Response:
+        return httpx.Response(
+            302,
+            headers={"Location": "https://www.tiktok.com/in/about"},
+            request=httpx.Request("HEAD", url),
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "head", fake_tiktok_geoblock_head)
+    original_url = "https://www.tiktok.com/@tiktok/video/7106594312292453675"
+    resolved = asyncio.run(security.resolve_safe_redirects(original_url))
+    assert resolved == original_url
+
+    # 2. When yt-dlp fails on TikTok, _extract_tiktok_via_tikwm fallback returns playable formats
+    _DummyYDL.side_effects = [downloader.yt_dlp.utils.DownloadError("Unexpected response from webpage request")]
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", _DummyYDL)
+    monkeypatch.setattr(
+        downloader,
+        "_extract_tiktok_via_tikwm",
+        lambda u: {
+            "id": "7106594312292453675",
+            "title": "TikTok Frog Clip",
+            "uploader": "tiktok",
+            "duration": 24,
+            "thumbnail": "https://cdn.tiktok.example.com/thumb.jpg",
+            "webpage_url": u,
+            "extractor_key": "TikTok",
+            "_source": "tikwm",
+            "formats": [
+                {
+                    "format_id": "tikwm_hd",
+                    "url": "https://cdn.tiktok.example.com/hd.mp4",
+                    "ext": "mp4",
+                    "protocol": "https",
+                    "vcodec": "h264",
+                    "acodec": "aac",
+                    "width": 1080,
+                    "height": 1920,
+                    "filesize": 3_000_000,
+                }
+            ],
+        },
+    )
+
+    with TestClient(app) as client:
+        res = client.post("/api/v1/extract", json={"url": original_url})
+        assert res.status_code == 200
+        body = res.json()
+        assert body["platform"] == "tiktok"
+        assert body["title"] == "TikTok Frog Clip"
+        assert any(f["id"] == "best_1080" for f in body["formats"])
