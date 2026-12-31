@@ -227,7 +227,7 @@ struct SettingsView: View {
                             Text(L10n.t(ru: "Адрес бэкенда (URL)", en: "Backend URL", language: appLanguage))
                                 .font(.caption)
                                 .foregroundColor(.secondary)
-                            TextField("https://clipvault-api-aq3o.onrender.com", text: $backendBaseURL)
+                            TextField("https://3-6-227-207.sslip.io", text: $backendBaseURL)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled(true)
                                 .keyboardType(.URL)
@@ -261,12 +261,12 @@ struct SettingsView: View {
                         }
                     }
                 } header: {
-                    Text(L10n.t(ru: "Сервер (Бэкенд Render)", en: "Server (Render Backend)", language: appLanguage))
+                    Text(L10n.t(ru: "Сервер (ClipVault AWS)", en: "Server (ClipVault AWS)", language: appLanguage))
                 } footer: {
                     Text(
                         L10n.t(
-                            ru: "Бесплатный сервер на Render засыпает при простое. Первый запрос после паузы может занять 30–50 секунд.",
-                            en: "The free Render server sleeps when idle. The first request after a pause may take 30–50 seconds.",
+                            ru: "Сервер работает 24/7 на AWS без засыпаний.",
+                            en: "The server runs 24/7 on AWS without sleeping.",
                             language: appLanguage
                         )
                     )
