@@ -97,7 +97,21 @@ class _YtDlpLogger:
 
 
 _YOUTUBE_CLIENT_PROFILES: tuple[tuple[dict[str, Any] | None, bool], ...] = (
-    (None, True),
+    ({"youtube": {"player_client": ["tv_downgraded"]}}, True),
+    ({"youtube": {"player_client": ["web_safari", "web"]}}, True),
+    ({"youtube": {"player_client": ["visionos", "android_vr"]}}, False),
+)
+
+_YOUTUBE_FAST_EXTRACT_PROFILES: tuple[tuple[dict[str, Any] | None, bool], ...] = (
+    (
+        {
+            "youtube": {
+                "player_client": ["tv_downgraded"],
+                "player_skip": ["js", "webpage", "configs"],
+            }
+        },
+        True,
+    ),
     ({"youtube": {"player_client": ["web_safari", "web"]}}, True),
     ({"youtube": {"player_client": ["visionos", "android_vr"]}}, False),
 )
@@ -109,11 +123,13 @@ _YOUTUBE_NO_COOKIES_PROFILES: tuple[tuple[dict[str, Any] | None, bool], ...] = (
 
 
 def _select_client_profiles(
-    platform_id: PlatformId, has_cookies: bool
+    platform_id: PlatformId, has_cookies: bool, *, fast_extract: bool = False
 ) -> tuple[tuple[dict[str, Any] | None, bool], ...]:
     if platform_id != "youtube":
         return ((None, True),)
-    return _YOUTUBE_CLIENT_PROFILES if has_cookies else _YOUTUBE_NO_COOKIES_PROFILES
+    if not has_cookies:
+        return _YOUTUBE_NO_COOKIES_PROFILES
+    return _YOUTUBE_FAST_EXTRACT_PROFILES if fast_extract else _YOUTUBE_CLIENT_PROFILES
 
 _download_semaphore: asyncio.Semaphore | None = None
 _semaphore_limit: int | None = None
@@ -491,6 +507,26 @@ def build_curated_formats(info: dict[str, Any], duration: int | None) -> list[Vi
                         filesize_approx=_approx_size_for_cap(threshold),
                     )
                 )
+    elif info.get("_fast_metadata_only"):
+        # Fast YouTube metadata preview skipped JS format decryption; expose standard tiers
+        # with bitrate-based estimates. Actual download selects best available <= cap.
+        bitrate_kbps_map = {1080: 3200, 720: 1600, 480: 800}
+        for fmt_id, label, quality, threshold in tier_specs:
+            est_size = (
+                int((bitrate_kbps_map[threshold] * 1000 / 8) * duration)
+                if duration
+                else None
+            )
+            curated.append(
+                VideoFormat(
+                    id=fmt_id,
+                    label=label,
+                    quality=quality,
+                    ext="mp4",
+                    is_audio_only=False,
+                    filesize_approx=est_size,
+                )
+            )
 
     has_video = bool(video_formats) or not audio_formats
     if has_video:
@@ -559,9 +595,16 @@ def _run_ytdlp_extract(url: str, settings: Settings) -> dict[str, Any]:
     best_error: tuple[MediaError, Exception] | None = None
     impersonate_target = _get_chrome_impersonate_target()
     with _cookies_file_context(settings.ytdlp_cookies_b64) as cookie_file:
-        profiles = _select_client_profiles(platform_id, bool(cookie_file))
+        profiles = _select_client_profiles(
+            platform_id, bool(cookie_file), fast_extract=True
+        )
         for profile, use_cookies in profiles:
             ytdlp_logger = _YtDlpLogger()
+            is_fast_js_skip = bool(
+                profile
+                and isinstance(profile.get("youtube"), dict)
+                and "js" in (profile["youtube"].get("player_skip") or ())
+            )
             ydl_opts: dict[str, Any] = {
                 "quiet": True,
                 "no_warnings": False,
@@ -571,6 +614,9 @@ def _run_ytdlp_extract(url: str, settings: Settings) -> dict[str, Any]:
                 "socket_timeout": 20,
                 "source_address": "0.0.0.0",
             }
+            if is_fast_js_skip:
+                ydl_opts["js_runtimes"] = {}
+                ydl_opts["ignore_no_formats_error"] = True
             if impersonate_target is not None:
                 ydl_opts["impersonate"] = impersonate_target
             if settings.ytdlp_proxy and platform_id == "youtube":
@@ -589,7 +635,10 @@ def _run_ytdlp_extract(url: str, settings: Settings) -> dict[str, Any]:
                         "Не удалось извлечь данные о видео.",
                         status_code=502,
                     )
-                return _normalize_info_dict(info)
+                normalized = _normalize_info_dict(info)
+                if is_fast_js_skip:
+                    normalized["_fast_metadata_only"] = True
+                return normalized
             except MediaError:
                 raise
             except Exception as exc:
@@ -693,6 +742,8 @@ def _extract_safe_proxy_headers(info: dict[str, Any], fmt: dict[str, Any]) -> di
 def _select_direct_mp4_format(
     info: dict[str, Any], format_id: str, settings: Settings
 ) -> dict[str, Any] | None:
+    if info.get("_fast_metadata_only"):
+        return None
     raw_formats: list[dict[str, Any]] = info.get("formats") or []
     if not raw_formats and info.get("url"):
         raw_formats = [info]
