@@ -48,16 +48,22 @@
       preparing: "Подготовка видео...",
       downloadingOnServer: "Скачивание на сервере...",
       mergingOnServer: "Обработка и склейка видео...",
+      transferringToDevice: "Передача файла на устройство...",
       cancel: "Отмена",
       fileReadyTitle: "Готово к сохранению!",
-      fileReadyDesc: "Нажмите кнопку ниже, чтобы сохранить файл на устройство.",
+      fileReadyDesc: "Нажмите «Сохранить в галерею» (на iPhone откроется меню с кнопкой «Сохранить видео») или скачайте файл.",
+      fileReadyDescDesktop: "Нажмите кнопку ниже, чтобы сохранить файл на устройство.",
+      saveToGallery: "Сохранить в галерею",
       saveToDevice: "Сохранить на устройство",
+      saveFileSecondary: "Скачать как файл",
+      historyGalleryBtn: "В галерею",
+      historySaveBtn: "Скачать",
       downloadAgain: "Скачать ещё раз",
       downloadAnother: "Скачать другое видео",
-      iosSaveTip: "На iPhone файл сохранится в «Файлы → Загрузки». Откройте его там → Поделиться → «Сохранить видео» для переноса в Фото.",
+      iosSaveTip: "В открывшемся меню iPhone выберите «Сохранить видео» — ролик сразу попадёт в галерею «Фото». Файл также сохранён во вкладке «История».",
       faqTitle: "Частые вопросы",
       faqQ1: "Как сохранить видео в «Фото» на iPhone?",
-      faqA1: "После нажатия «Сохранить на устройство» Safari скачает файл в приложение «Файлы» (папка «Загрузки»). Откройте видео там, нажмите «Поделиться» и выберите «Сохранить видео» — оно сразу появится в галерее «Фото».",
+      faqA1: "Нажмите «Сохранить в галерею» (на экране результата или во вкладке «История») — откроется системное меню iPhone, где нужно выбрать «Сохранить видео». Для больших файлов (>80 МБ) видео сохраняется в «Файлы → Загрузки».",
       faqQ2: "Какие сайты и форматы поддерживаются?",
       faqA2: "Поддерживаются TikTok, YouTube, Instagram Reels, X (Twitter), VK, Reddit, Vimeo, Twitch и более 1000 других платформ. Видео автоматически собирается в MP4 (H.264 + AAC), полностью совместимый с iOS и Android, также доступно извлечение аудио в MP3.",
       faqQ3: "Как установить ClipVault на экран «Домой»?",
@@ -156,16 +162,22 @@
       preparing: "Preparing video...",
       downloadingOnServer: "Downloading on server...",
       mergingOnServer: "Processing & merging video...",
+      transferringToDevice: "Transferring file to device...",
       cancel: "Cancel",
       fileReadyTitle: "Ready to save!",
-      fileReadyDesc: "Tap the button below to save the file to your device.",
+      fileReadyDesc: "Tap Save to Gallery (opens iPhone Share Sheet with “Save Video”) or save as a file.",
+      fileReadyDescDesktop: "Tap the button below to save the file to your device.",
+      saveToGallery: "Save to Gallery",
       saveToDevice: "Save to Device",
+      saveFileSecondary: "Download as File",
+      historyGalleryBtn: "Gallery",
+      historySaveBtn: "Save",
       downloadAgain: "Download again",
       downloadAnother: "Download another video",
-      iosSaveTip: "On iPhone, the file saves to Files → Downloads. Open it → Share → Save Video to move it to Photos.",
+      iosSaveTip: "In the iPhone Share menu, choose “Save Video” to add it straight to Photos. The file is also cached in the History tab.",
       faqTitle: "FAQ",
       faqQ1: "How do I save a video to Photos on iPhone?",
-      faqA1: "After tapping Save to Device, Safari saves the video to the Files app (Downloads folder). Open it there, tap Share, and choose Save Video to move it straight to Photos.",
+      faqA1: "Tap “Save to Gallery” (on the ready card or inside the History tab) to open the native iPhone Share Sheet and pick “Save Video”. Larger files (>80 MB) download directly to Files → Downloads.",
       faqQ2: "Which sites and formats are supported?",
       faqA2: "TikTok, YouTube, Instagram Reels, X (Twitter), VK, Reddit, Vimeo, Twitch, and 1000+ other sites. Videos are packaged as iOS/Android-ready MP4 (H.264 + AAC), plus MP3 audio extraction.",
       faqQ3: "How do I add ClipVault to my Home Screen?",
@@ -309,6 +321,28 @@
       const path = document.createElementNS(ns, "path");
       path.setAttribute("d", "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1");
       svg.append(rect, path);
+    } else if (type === "share") {
+      const p1 = document.createElementNS(ns, "path");
+      p1.setAttribute("d", "M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8");
+      const poly = document.createElementNS(ns, "polyline");
+      poly.setAttribute("points", "16 6 12 2 8 6");
+      const line = document.createElementNS(ns, "line");
+      line.setAttribute("x1", "12");
+      line.setAttribute("y1", "2");
+      line.setAttribute("x2", "12");
+      line.setAttribute("y2", "15");
+      svg.append(p1, poly, line);
+    } else if (type === "download") {
+      const p1 = document.createElementNS(ns, "path");
+      p1.setAttribute("d", "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4");
+      const poly = document.createElementNS(ns, "polyline");
+      poly.setAttribute("points", "7 10 12 15 17 10");
+      const line = document.createElementNS(ns, "line");
+      line.setAttribute("x1", "12");
+      line.setAttribute("y1", "15");
+      line.setAttribute("x2", "12");
+      line.setAttribute("y2", "3");
+      svg.append(p1, poly, line);
     } else {
       const l1 = document.createElementNS(ns, "line");
       l1.setAttribute("x1", "18");
@@ -323,6 +357,227 @@
       svg.append(l1, l2);
     }
     return svg;
+  }
+
+  // Local IndexedDB Media Cache (enables Gallery Save / Share from History)
+  const MEDIA_DB_NAME = "clipvault_media_db";
+  const MEDIA_STORE = "files";
+  const MAX_LOCAL_BLOB_BYTES = 80 * 1024 * 1024; // 80 MB per file for safe mobile RAM
+  const MAX_CACHED_FILES = 8;
+  const MAX_CACHED_TOTAL_BYTES = 250 * 1024 * 1024;
+  const memoryFileCache = new Map();
+
+  function openMediaDb() {
+    return new Promise((resolve, reject) => {
+      if (typeof window.indexedDB === "undefined") {
+        reject(new Error("IndexedDB unavailable"));
+        return;
+      }
+      const req = window.indexedDB.open(MEDIA_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(MEDIA_STORE)) {
+          db.createObjectStore(MEDIA_STORE, { keyPath: "url" });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error("IndexedDB open error"));
+    });
+  }
+
+  async function saveLocalMedia(url, file) {
+    memoryFileCache.set(url, file);
+    try {
+      const db = await openMediaDb();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(MEDIA_STORE, "readwrite");
+        const store = tx.objectStore(MEDIA_STORE);
+        store.put({
+          url,
+          blob: file,
+          fileName: file.name,
+          mimeType: file.type || "video/mp4",
+          size: file.size,
+          ts: Date.now(),
+        });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      // Prune oldest items if over limit
+      const all = await new Promise((resolve, reject) => {
+        const tx = db.transaction(MEDIA_STORE, "readonly");
+        const req = tx.objectStore(MEDIA_STORE).getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => reject(req.error);
+      });
+      all.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+      let total = 0;
+      const toDelete = [];
+      all.forEach((rec, idx) => {
+        total += rec.size || 0;
+        if (idx >= MAX_CACHED_FILES || total > MAX_CACHED_TOTAL_BYTES) {
+          toDelete.push(rec.url);
+        }
+      });
+      if (toDelete.length > 0) {
+        await new Promise((resolve) => {
+          const tx = db.transaction(MEDIA_STORE, "readwrite");
+          const store = tx.objectStore(MEDIA_STORE);
+          toDelete.forEach((k) => {
+            store.delete(k);
+            memoryFileCache.delete(k);
+          });
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        });
+      }
+      db.close();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function getLocalMedia(url) {
+    if (memoryFileCache.has(url)) {
+      return memoryFileCache.get(url);
+    }
+    try {
+      const db = await openMediaDb();
+      const rec = await new Promise((resolve, reject) => {
+        const tx = db.transaction(MEDIA_STORE, "readonly");
+        const req = tx.objectStore(MEDIA_STORE).get(url);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+      });
+      db.close();
+      if (!rec || !rec.blob) return null;
+      const file =
+        rec.blob instanceof File
+          ? rec.blob
+          : new File([rec.blob], rec.fileName || "clipvault.mp4", {
+              type: rec.mimeType || "video/mp4",
+            });
+      memoryFileCache.set(url, file);
+      return file;
+    } catch {
+      return null;
+    }
+  }
+
+  async function listLocalMediaKeys() {
+    try {
+      const db = await openMediaDb();
+      const keys = await new Promise((resolve, reject) => {
+        const tx = db.transaction(MEDIA_STORE, "readonly");
+        const req = tx.objectStore(MEDIA_STORE).getAllKeys();
+        req.onsuccess = () => resolve(new Set(req.result || []));
+        req.onerror = () => reject(req.error);
+      });
+      db.close();
+      return keys;
+    } catch {
+      return new Set(memoryFileCache.keys());
+    }
+  }
+
+  async function deleteLocalMedia(url) {
+    memoryFileCache.delete(url);
+    try {
+      const db = await openMediaDb();
+      await new Promise((resolve) => {
+        const tx = db.transaction(MEDIA_STORE, "readwrite");
+        tx.objectStore(MEDIA_STORE).delete(url);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+      db.close();
+    } catch {
+      // Ignore
+    }
+  }
+
+  async function clearAllLocalMedia() {
+    memoryFileCache.clear();
+    try {
+      const db = await openMediaDb();
+      await new Promise((resolve) => {
+        const tx = db.transaction(MEDIA_STORE, "readwrite");
+        tx.objectStore(MEDIA_STORE).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+      db.close();
+    } catch {
+      // Ignore
+    }
+  }
+
+  function canShareFile(file) {
+    try {
+      return Boolean(
+        file &&
+          typeof navigator.share === "function" &&
+          typeof navigator.canShare === "function" &&
+          navigator.canShare({ files: [file] })
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function triggerBlobDownload(file) {
+    const url = URL.createObjectURL(file);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = file.name || "clipvault.mp4";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    showToast(t("toastDownloadStarted"));
+  }
+
+  async function shareOrDownloadFile(file, title) {
+    if (!file) return;
+    if (canShareFile(file)) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: title || file.name,
+        });
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") {
+          return; // User cancelled share sheet
+        }
+        // Fallback to direct file download if share sheet failed or timed out
+      }
+    }
+    triggerBlobDownload(file);
+  }
+
+  function parseFilenameFromHeader(disposition, fallbackTitle, fallbackExt) {
+    if (disposition) {
+      const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+      if (utf8Match && utf8Match[1]) {
+        try {
+          return decodeURIComponent(utf8Match[1].trim());
+        } catch {
+          // Ignore malformed encoding
+        }
+      }
+      const asciiMatch = disposition.match(/filename="([^"]+)"/i);
+      if (asciiMatch && asciiMatch[1]) {
+        return asciiMatch[1].trim();
+      }
+    }
+    const cleanBase = String(fallbackTitle || "clipvault")
+      .replace(/[\\/:*?"<>|\r\n]+/g, "_")
+      .trim()
+      .slice(0, 80) || "clipvault";
+    const ext = String(fallbackExt || "mp4").replace(/[^a-z0-9]/gi, "").toLowerCase() || "mp4";
+    return `${cleanBase}.${ext}`;
   }
 
   // State
@@ -340,12 +595,15 @@
     activeJobId: null,
     activeJobToken: null,
     activeJobMode: null,
+    readyFile: null,
+    readyBlobUrl: null,
     fileConsumed: false,
     isExtracting: false,
     isDownloading: false,
     lastFailedAction: null,
     deferredInstallPrompt: null,
     extractController: null,
+    transferController: null,
     extractSeq: 0,
     downloadSeq: 0,
     pollTimer: null,
@@ -405,6 +663,9 @@
     progressStats: $("progressStats"),
     cancelBtn: $("cancelBtn"),
     readyCard: $("readyCard"),
+    readyDesc: $("readyDesc"),
+    saveGalleryBtn: $("saveGalleryBtn"),
+    saveGalleryLabel: $("saveGalleryLabel"),
     saveFileLink: $("saveFileLink"),
     saveFileLabel: $("saveFileLabel"),
     downloadAnotherBtn: $("downloadAnotherBtn"),
@@ -485,7 +746,15 @@
       updateDownloadCta();
     }
     if (!dom.readyCard.classList.contains("hidden")) {
-      dom.saveFileLabel.textContent = state.fileConsumed ? t("downloadAgain") : t("saveToDevice");
+      const supportsShare = Boolean(state.readyFile && canShareFile(state.readyFile));
+      dom.saveGalleryLabel.textContent = t("saveToGallery");
+      if (supportsShare) {
+        dom.saveFileLabel.textContent = t("saveFileSecondary");
+        dom.readyDesc.textContent = t("fileReadyDesc");
+      } else {
+        dom.saveFileLabel.textContent = state.fileConsumed && !state.readyFile ? t("downloadAgain") : t("saveToDevice");
+        dom.readyDesc.textContent = t("fileReadyDescDesktop");
+      }
     }
     renderHistory();
     safeSetStorage(STORAGE_KEYS.lang, state.lang);
@@ -889,7 +1158,7 @@
         state.activeJobMode = "direct";
         state.activeJobId = null;
         state.activeJobToken = null;
-        showReadyCard(directUrl);
+        transferAndCacheMedia(directUrl, seq, false);
         return;
       }
 
@@ -930,11 +1199,11 @@
       if (json.status === "ready" || json.stage === "ready") {
         const effectiveToken = json.download_token || token;
         const fileTokenQs = effectiveToken ? `?token=${encodeURIComponent(effectiveToken)}` : "";
-        showReadyCard(`/api/v1/jobs/${encodeURIComponent(jobId)}/file${fileTokenQs}`);
+        transferAndCacheMedia(`/api/v1/jobs/${encodeURIComponent(jobId)}/file${fileTokenQs}`, seq, true);
         return;
       }
 
-      const pct = Math.min(99, Math.max(0, Math.round(Number(json.percent) || 0)));
+      const pct = Math.min(80, Math.max(0, Math.round((Number(json.percent) || 0) * 0.8)));
       dom.progressPct.textContent = `${pct}%`;
       dom.progressBar.value = pct;
       dom.progressStage.textContent =
@@ -962,15 +1231,143 @@
     }
   }
 
-  function showReadyCard(downloadHref) {
+  async function transferAndCacheMedia(downloadHref, seq, canHeadProbe) {
+    if (seq !== state.downloadSeq) return;
+
+    const controller = new AbortController();
+    state.transferController = controller;
+    const fmt = getSelectedFormat();
+
+    try {
+      // Check file size before buffering in browser memory (avoid mobile RAM spike >80 MB)
+      if (canHeadProbe) {
+        const headRes = await fetch(downloadHref, { method: "HEAD", signal: controller.signal });
+        if (seq !== state.downloadSeq) return;
+        const headLen = Number(headRes.headers.get("Content-Length") || "0");
+        if (headLen > MAX_LOCAL_BLOB_BYTES) {
+          showReadyCard(downloadHref, null);
+          return;
+        }
+      }
+
+      dom.progressStage.textContent = t("transferringToDevice");
+      dom.progressStats.textContent = "";
+      dom.progressPct.textContent = "82%";
+      dom.progressBar.value = 82;
+
+      const res = await fetch(downloadHref, { method: "GET", signal: controller.signal });
+      if (seq !== state.downloadSeq) return;
+      if (!res.ok) {
+        let errJson = null;
+        try {
+          errJson = await res.json();
+        } catch {
+          errJson = null;
+        }
+        finishDownloadWithError(mapErrorMessage(errJson?.error_code, errJson?.detail));
+        return;
+      }
+
+      const contentLen = Number(res.headers.get("Content-Length") || "0");
+      const mimeType = (res.headers.get("Content-Type") || "").split(";")[0].trim() || (fmt?.is_audio_only ? "audio/mpeg" : "video/mp4");
+      const fileName = parseFilenameFromHeader(
+        res.headers.get("Content-Disposition"),
+        state.extractData?.title,
+        fmt?.ext || "mp4"
+      );
+
+      let blob;
+      if (res.body && typeof res.body.getReader === "function") {
+        const reader = res.body.getReader();
+        const chunks = [];
+        let received = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (seq !== state.downloadSeq) {
+            reader.cancel().catch(() => {});
+            return;
+          }
+          chunks.push(value);
+          received += value.byteLength;
+          if (contentLen > 0) {
+            const pct = Math.min(99, 82 + Math.round((received / contentLen) * 17));
+            dom.progressPct.textContent = `${pct}%`;
+            dom.progressBar.value = pct;
+          }
+        }
+        blob = new Blob(chunks, { type: mimeType });
+      } else {
+        blob = await res.blob();
+      }
+
+      if (seq !== state.downloadSeq) return;
+
+      const file = new File([blob], fileName, { type: mimeType });
+      const sourceUrl = state.extractData?.url;
+      if (sourceUrl && file.size > 0 && file.size <= MAX_LOCAL_BLOB_BYTES) {
+        await saveLocalMedia(sourceUrl, file);
+        markHistoryDownloaded(sourceUrl, {
+          fileName,
+          fileSize: file.size,
+          mimeType,
+          qualityLabel: fmt ? (fmt.is_audio_only ? String(fmt.ext || "MP3").toUpperCase() : fmt.quality || "MP4") : "MP4",
+        });
+      }
+
+      if (state.readyBlobUrl) {
+        URL.revokeObjectURL(state.readyBlobUrl);
+      }
+      const blobUrl = URL.createObjectURL(file);
+      state.readyBlobUrl = blobUrl;
+      state.activeJobId = null;
+      state.activeJobToken = null;
+      showReadyCard(blobUrl, file);
+    } catch (err) {
+      if (seq !== state.downloadSeq) return;
+      if (err && err.name === "AbortError") return;
+      // Fallback: if direct URL wasn't consumed yet, expose direct link
+      if (!canHeadProbe) {
+        showReadyCard(downloadHref, null);
+      } else {
+        finishDownloadWithError(t("errNetwork"));
+      }
+    } finally {
+      if (state.transferController === controller) {
+        state.transferController = null;
+      }
+    }
+  }
+
+  function showReadyCard(downloadHref, localFile) {
     state.isDownloading = false;
     state.fileConsumed = false;
+    state.readyFile = localFile || null;
     dom.downloadBtn.disabled = false;
     dom.quickHdBtn.disabled = false;
     dom.progressCard.classList.add("hidden");
 
+    const supportsGalleryShare = Boolean(localFile && canShareFile(localFile));
+    dom.saveGalleryBtn.classList.toggle("hidden", !supportsGalleryShare);
+    dom.saveGalleryLabel.textContent = t("saveToGallery");
+
     dom.saveFileLink.setAttribute("href", downloadHref);
-    dom.saveFileLabel.textContent = t("saveToDevice");
+    if (localFile && localFile.name) {
+      dom.saveFileLink.setAttribute("download", localFile.name);
+    } else {
+      dom.saveFileLink.setAttribute("download", "");
+    }
+
+    if (supportsGalleryShare) {
+      dom.saveFileLink.classList.add("btn-save-secondary");
+      dom.saveFileLabel.textContent = t("saveFileSecondary");
+      dom.readyDesc.textContent = t("fileReadyDesc");
+    } else {
+      dom.saveFileLink.classList.remove("btn-save-secondary");
+      dom.saveFileLabel.textContent = t("saveToDevice");
+      dom.readyDesc.textContent = t("fileReadyDescDesktop");
+    }
+
     dom.iosSaveTip.classList.toggle("hidden", !isIOS);
     dom.readyCard.classList.remove("hidden");
     scrollIntoViewSmooth(dom.readyCard);
@@ -993,6 +1390,10 @@
   function cancelActiveJob(silent = false) {
     clearTimeout(state.pollTimer);
     state.pollTimer = null;
+    if (state.transferController) {
+      state.transferController.abort();
+      state.transferController = null;
+    }
     state.downloadSeq++;
     const jobId = state.activeJobId;
     const token = state.activeJobToken;
@@ -1020,15 +1421,38 @@
     }
     updateHistoryBadges();
     renderHistory();
+
+    // Sync local file availability with IndexedDB
+    listLocalMediaKeys().then((keys) => {
+      let changed = false;
+      state.history = state.history.map((item) => {
+        const hasNow = keys.has(item.url);
+        if (Boolean(item.hasLocalFile) !== hasNow) {
+          changed = true;
+          return { ...item, hasLocalFile: hasNow };
+        }
+        return item;
+      });
+      if (changed) {
+        safeSetStorage(STORAGE_KEYS.history, JSON.stringify(state.history));
+        renderHistory();
+      }
+    });
   }
 
   function saveHistoryItem(data) {
+    const existing = state.history.find((x) => x.url === data.url);
     const entry = {
       url: data.url,
       title: data.title || data.url,
       platform: data.platform_name || data.platform || "Video",
       thumb: safeHttpUrl(data.thumbnail_url) || "",
       ts: Date.now(),
+      hasLocalFile: Boolean(existing?.hasLocalFile),
+      fileName: existing?.fileName || "",
+      fileSize: existing?.fileSize || 0,
+      qualityLabel: existing?.qualityLabel || "",
+      mimeType: existing?.mimeType || "",
     };
     state.history = [entry, ...state.history.filter((x) => x.url !== entry.url)].slice(0, 25);
     safeSetStorage(STORAGE_KEYS.history, JSON.stringify(state.history));
@@ -1036,9 +1460,28 @@
     renderHistory();
   }
 
+  function markHistoryDownloaded(url, meta) {
+    state.history = state.history.map((item) =>
+      item.url === url
+        ? {
+            ...item,
+            ts: Date.now(),
+            hasLocalFile: true,
+            fileName: meta.fileName || item.fileName,
+            fileSize: meta.fileSize || item.fileSize,
+            qualityLabel: meta.qualityLabel || item.qualityLabel,
+            mimeType: meta.mimeType || item.mimeType,
+          }
+        : item
+    );
+    safeSetStorage(STORAGE_KEYS.history, JSON.stringify(state.history));
+    renderHistory();
+  }
+
   function removeHistoryItem(url) {
     state.history = state.history.filter((x) => x.url !== url);
     safeSetStorage(STORAGE_KEYS.history, JSON.stringify(state.history));
+    deleteLocalMedia(url);
     updateHistoryBadges();
     renderHistory();
   }
@@ -1104,6 +1547,8 @@
       title.textContent = item.title || item.url;
 
       const subParts = [item.platform || "Video"];
+      if (item.hasLocalFile && item.qualityLabel) subParts.push(item.qualityLabel);
+      if (item.hasLocalFile && item.fileSize) subParts.push(formatSize(item.fileSize));
       const relTime = formatRelativeTime(item.ts);
       if (relTime) subParts.push(relTime);
 
@@ -1121,6 +1566,43 @@
         extractVideo();
       });
 
+      // Primary action on History row: Save to Gallery (if cached locally) OR 1-tap download
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "button";
+      if (item.hasLocalFile) {
+        saveBtn.className = "history-action-btn history-save-btn";
+        const useShareIcon = isIOS || typeof navigator.share === "function";
+        saveBtn.appendChild(makeSvgIcon(useShareIcon ? "share" : "download"));
+        const label = document.createElement("span");
+        label.textContent = useShareIcon ? t("historyGalleryBtn") : t("historySaveBtn");
+        saveBtn.appendChild(label);
+        saveBtn.setAttribute("aria-label", t("saveToGallery"));
+        saveBtn.setAttribute("title", t("saveToGallery"));
+        saveBtn.addEventListener("click", async () => {
+          const cachedFile = await getLocalMedia(item.url);
+          if (cachedFile) {
+            shareOrDownloadFile(cachedFile, item.title);
+          } else {
+            // File was evicted by browser — re-download seamlessly
+            switchTab("download");
+            dom.urlInput.value = item.url;
+            updateInputMeta();
+            extractVideo({ autoDownloadBest: true });
+          }
+        });
+      } else {
+        saveBtn.className = "history-action-btn";
+        saveBtn.appendChild(makeSvgIcon("download"));
+        saveBtn.setAttribute("aria-label", t("download"));
+        saveBtn.setAttribute("title", t("download"));
+        saveBtn.addEventListener("click", () => {
+          switchTab("download");
+          dom.urlInput.value = item.url;
+          updateInputMeta();
+          extractVideo({ autoDownloadBest: true });
+        });
+      }
+
       const copyBtn = document.createElement("button");
       copyBtn.type = "button";
       copyBtn.className = "history-action-btn";
@@ -1137,7 +1619,7 @@
       delBtn.appendChild(makeSvgIcon("close"));
       delBtn.addEventListener("click", () => removeHistoryItem(item.url));
 
-      row.append(btn, copyBtn, delBtn);
+      row.append(btn, saveBtn, copyBtn, delBtn);
       dom.historyList.appendChild(row);
     });
   }
@@ -1306,7 +1788,17 @@
     dom.downloadBtn.addEventListener("click", () => startDownload());
     dom.cancelBtn.addEventListener("click", () => cancelActiveJob(false));
 
+    dom.saveGalleryBtn.addEventListener("click", () => {
+      if (state.readyFile) {
+        shareOrDownloadFile(state.readyFile, state.extractData?.title || state.readyFile.name);
+      }
+    });
+
     dom.saveFileLink.addEventListener("click", (e) => {
+      if (state.readyFile) {
+        showToast(t("toastDownloadStarted"));
+        return;
+      }
       if (state.activeJobMode === "server_job" && state.fileConsumed) {
         e.preventDefault();
         showToast(t("toastPreparingAgain"));
@@ -1328,6 +1820,7 @@
     dom.clearHistoryBtn.addEventListener("click", () => {
       state.history = [];
       safeSetStorage(STORAGE_KEYS.history, "[]");
+      clearAllLocalMedia();
       updateHistoryBadges();
       renderHistory();
     });

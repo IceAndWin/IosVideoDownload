@@ -1,9 +1,9 @@
-const CACHE_NAME = "clipvault-pwa-v6";
+const CACHE_NAME = "clipvault-pwa-v7";
 const STATIC_ASSETS = [
   "/",
   "/app",
-  "/styles.css?v=6",
-  "/app.js?v=6",
+  "/styles.css?v=7",
+  "/app.js?v=7",
   "/manifest.webmanifest",
   "/apple-touch-icon.png",
   "/icon-192.png",

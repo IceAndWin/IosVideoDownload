@@ -2252,6 +2252,7 @@ def test_web_pwa_routes_and_content_negotiation() -> None:
         assert "<loc>https://clipvault-go.duckdns.org/</loc>" in sitemap.text
         assert 'rel="canonical"' in browser_root.text
         assert 'property="og:title"' in browser_root.text
+        assert 'https://t.me/Sto1xx' in browser_root.text
 
 
 def test_oversized_request_body_rejected_with_413() -> None:
